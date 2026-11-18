@@ -120,9 +120,28 @@ class SnakeReward(gym.Wrapper):
     def step(self, action):
         obs, reward, terminated, truncated, info = self.env.step(action)
         # TODO 7: modificad `reward` usando el estado de self.env.unwrapped e `info`.
-        raise NotImplementedError("TODO 7: define tu recompensa")
-        return obs, reward, terminated, truncated, info
+        u = self.env.unwrapped
+        old_dist = u._apple_distance()
 
+        obs, reward, terminated, truncated, info = self.env.step(action)
+
+        if terminated:
+            if len(u.snake) == u.grid_size * u.grid_size:
+                reward = 2.0
+            else:
+                reward = -1.0
+        elif truncated:
+            reward = -0.5
+        elif reward > 0.0:
+            reward = 1.0
+        else:
+            new_dist = u._apple_distance()
+            if new_dist < old_dist:
+                reward = 0.01
+            else:
+                reward = -0.015
+
+        return obs, float(reward), terminated, truncated, info
 
 # =========================================================================== (hecho)
 def make_snake_env(obs: str = "original", reward: str = "sparse", grid_size: int = 12,
