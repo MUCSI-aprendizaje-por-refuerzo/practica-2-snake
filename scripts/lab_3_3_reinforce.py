@@ -73,11 +73,9 @@ class PolicyNet(nn.Module):
             nn.Linear(hidden, n_actions)  # Capa de salida: de oculta 2 a acciones
         )
 
-        raise NotImplementedError("TODO 1: define la red de política")
-
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         # TODO 1: devuelve los logits.
-        raise self.net(obs)
+        return self.net(obs)
 
     def distribution(self, obs: torch.Tensor) -> torch.distributions.Categorical:
         """Distribución sobre acciones. Ya está hecha: usadla en collect_episode."""
