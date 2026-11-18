@@ -258,6 +258,85 @@ def policy_loss(episodes: list[dict], gamma: float, value_net: ValueNet | None =
 
 ```
 
+
+### TODO 6: Diseño de la observación personalizada (SnakeObservation)
+
+* **Cómo se identificó qué hacer**: analizando la clase `SnakeObservation(gym.ObservationWrapper)` y la función `check_design` en `snake_design.py`, que verifica que `self.observation_space` sea un `spaces.Box` en `np.float32` y que todos los vectores generados durante una partida respeten su forma y límites `[-1.0, 1.0]`.
+* **Qué se tenía que hacer**: sustituir la observación original de 35 variables (que incluía coordenadas absolutas y el historial de las últimas 30 acciones) por un vector numérico compacto de dimensión fija que describa el estado a partir de `self.env.unwrapped` sin usar búsquedas como BFS.
+* **De dónde se apoyó**: Sección 15 del cuaderno `Preparacion_Lab_3_3_PyTorch_Gymnasium_REINFORCE`, diapositiva «Diseño del problema» de la Unidad 3 y métodos `_obs()` y `step()` de `snake_env.py`.
+* **Cómo se pensó la solución**: se diseñó un vector de 12 características normalizadas en `[-1.0, 1.0]` compuesto por tres bloques: posición relativa de la manzana respecto a la cabeza (2 distancias normalizadas y 2 signos direccionales), detección binaria de peligro mortal inmediato en las 4 direcciones de `MOVES` (comprobando límites del tablero y colisión con `u.snake[:-1]`) y dirección actual del movimiento codificada en *one-hot* (4 valores).
+
+```python
+class SnakeObservation(gym.ObservationWrapper):
+    def __init__(self, env: gym.Env):
+        super().__init__(env)
+        self.observation_space = spaces.Box(
+            low=-1.0, high=1.0, shape=(12,), dtype=np.float32
+        )
+
+    def observation(self, obs: np.ndarray) -> np.ndarray:
+        u = self.env.unwrapped
+        n = float(u.grid_size)
+        hx, hy = u.snake[0]
+        ax, ay = u.apple
+
+        dx_norm = (ax - hx) / n
+        dy_norm = (ay - hy) / n
+        dx_sign = float(np.sign(ax - hx))
+        dy_sign = float(np.sign(ay - hy))
+
+        body = set(u.snake[:-1])
+        dangers = []
+        for a in range(4):
+            mx, my = MOVES[a]
+            nx, ny = hx + mx, hy + my
+            out_of_bounds = not (0 <= nx < u.grid_size and 0 <= ny < u.grid_size)
+            hit_body = (nx, ny) in body
+            dangers.append(1.0 if (out_of_bounds or hit_body) else 0.0)
+
+        current_dir = [1.0 if u.direction == a else 0.0 for a in range(4)]
+
+        features = [dx_norm, dy_norm, dx_sign, dy_sign] + dangers + current_dir
+        return np.array(features, dtype=np.float32)
+
+```
+
+
+### TODO 7: Diseño de la recompensa personalizada (SnakeReward)
+
+* **Cómo se identificó qué hacer**: revisando la clase `SnakeReward(gym.Wrapper)` en `snake_design.py` (que envuelve al entorno en modo `"sparse"`) y la comprobación de valores finitos (`np.isfinite(r)`) dentro de `check_design`.
+* **Qué se tenía que hacer**: modificar la señal `reward` devuelta por `self.env.step(action)` para guiar el aprendizaje de la serpiente sin inducir comportamientos perversos (efecto cobra) ni alterar la métrica de evaluación (`info["score"]`).
+* **De dónde se apoyó**: Sección 15 del cuaderno `Preparacion_Lab_3_3_PyTorch_Gymnasium_REINFORCE`, explicación del profesor sobre el truncamiento por hambre y lógica de distancias Manhattan (`_apple_distance()`) en `snake_env.py`.
+* **Cómo se pensó la solución**: en el modo `"sparse"` original, morir de hambre (`truncated`) da `0.0` frente al `-1.0` de chocar (`terminated`), lo que puede incentivar a girar en círculos para no morir; y en el modo `"distance"`, el premio simétrico `±0.1` permite cosechar recompensa neta positiva oscilando cerca de la manzana con $\gamma = 0.99$. Se resolvió penalizando el truncamiento por hambre con `-0.5`, manteniendo `+1.0` al comer y `-1.0` al chocar, y aplicando un *shaping* suave y asimétrico (`+0.01` al acercarse, `-0.015` al alejarse) que penaliza cualquier oscilación en bucle.
+
+```python
+class SnakeReward(gym.Wrapper):
+    def step(self, action):
+        u = self.env.unwrapped
+        old_dist = u._apple_distance()
+
+        obs, reward, terminated, truncated, info = self.env.step(action)
+
+        if terminated:
+            if len(u.snake) == u.grid_size * u.grid_size:
+                reward = 2.0
+            else:
+                reward = -1.0
+        elif truncated:
+            reward = -0.5
+        elif reward > 0.0:
+            reward = 1.0
+        else:
+            new_dist = u._apple_distance()
+            if new_dist < old_dist:
+                reward = 0.01
+            else:
+                reward = -0.015
+
+        return obs, float(reward), terminated, truncated, info
+
+```
+
 ## Preguntas de la Autoevaluación Final del Cuaderno
 
 ### Pregunta 1: ¿Cuál es la diferencia entre `[obs_dim]` y `[B, obs_dim]`?
@@ -345,6 +424,84 @@ def policy_loss(episodes: list[dict], gamma: float, value_net: ValueNet | None =
 * Con una buena observación que indique peligros inmediatos y dirección de la manzana, la recompensa *sparse* (`+1` comer, `-1` chocar) suele ser suficiente y evita trampas. Si se diseña una recompensa densa mal calibrada (por ejemplo, premiar más acercarse que alejarse, o premiar por cada paso sobrevivido), aparece el «efecto cobra»: la serpiente aprende a bailar acercándose y alejándose de la manzana sin comerla para cosechar puntos infinitos, o a girar en círculos hasta agotar el temporizador de hambre.
 
 
+## Diario de Iteraciones Experimentales
+
+### Protocolo experimental seguido
+1. **Regla de una sola variable**: cada iteración modifica un único elemento respecto a la iteración de referencia anterior para aislar su efecto causal.
+2. **Exploración barata**: las iteraciones de búsqueda (`it01` a `it06`) se ejecutan con 2 semillas (`--seeds 0,1`) y 100.000 pasos (`--steps 100000`).
+3. **Confirmación cara**: las configuraciones finales seleccionadas y las referencias de Stable-Baselines3 (`A2C` y `PPO`) se evalúan con 5 semillas (`--seeds 0-4`) y 200.000 pasos (`--steps 200000`).
+
+### Validación previa del algoritmo
+* **Autocomprobación (`--check`)**: Superados todos los contratos de formas, retornos descontados, conservación de gradiente, signo de la pérdida, aislamiento del crítico (`detach`) y envoltorios de diseño.
+* **Validación en `CartPole-v1` (50.000 pasos, semilla 0)**: El retorno medio sube de `9,40` (paso 0) al máximo del entorno de `500,00` (paso 25.368) y cierra en `376,60` (paso 50.250) en 23 s, confirmando que el algoritmo REINFORCE base aprende correctamente.
+
+### Tabla resumen de resultados (`diario.py`)
+*(Sustituir por la tabla generada con `python scripts/diario.py logs/lab_3_3 --out docs/tabla_diario.md`)*
+
+| Iteración | Algoritmo | Obs | Recompensa | Semillas | Pasos | Manzanas | IC 95 % | IQM | Pared | Cuerpo | Hambre | Cambia respecto a la anterior |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| it01_original | REINFORCE | original | sparse | 2 | 100.115 | 0,11 | [0,10, 0,12] | 0,11 | — | — | — | punto de partida |
+| it02_baseline | REINFORCE + baseline | original | sparse | 2 | 100.015 | 0,05 | [0,02, 0,08] | 0,05 | — | — | — | baseline |
+| it03_obs_custom | REINFORCE + baseline | custom | sparse | 2 | 100.240 | 12,26 | [10,68, 13,83] | 12,26 | — | — | — | obs |
+| it04_rew_distance | REINFORCE + baseline | custom | distance | 2 | 100.288 | 10,71 | [10,17, 11,25] | 10,71 | — | — | — | recompensa |
+| it05_rew_custom | REINFORCE + baseline | custom | custom | 2 | 100.261 | 1,23 | [1,07, 1,38] | 1,23 | — | — | — | recompensa |
+| it06_batch16 | REINFORCE + baseline | custom | sparse | 2 | 100.109 | 11,15 | [9,92, 12,38] | 11,15 | — | — | — | recompensa, partidas por lote |
+
+---
+
+### Fichas de las iteraciones de exploración (2 semillas, 100.000 pasos)
+
+### Iteración 1 (`it01_original`) — Punto de partida con observación original
+* **Hipótesis**: Con el vector original de 35 variables (coordenadas absolutas de la cabeza, distancia a la manzana, longitud y las últimas 30 acciones) y REINFORCE sin *baseline*, una red MLP de 64 neuronas no podrá deducir la ubicación de las paredes ni la geometría de su propio cuerpo, estancándose cerca de cero manzanas.
+* **Cambio**: Configuración inicial base (`--obs original --reward sparse --seeds 0,1 --steps 100000 --tag it01_original`).
+* **Predicción**: Superará ligeramente la política aleatoria (0,04 manzanas), pero quedará por debajo de 0,5–1,0 manzanas por partida con muertes prematuras por choque.
+* **Resultado**: Media de **0,11 manzanas** (`IC 95 %: [0,10, 0,12]`, `IQM: 0,11`), cerrando la semilla 0 en `0,20` manzanas (retorno `-0,80`) y la semilla 1 en `0,15` manzanas (retorno `-0,85`). Al inspeccionar la política con `--watch`, consigue `[0, 0, 0]` manzanas porque avanza en línea recta sin percibir los bordes ni evitar girar en sentido contrario contra su propio cuello.
+* **Decisión**: Se establece `0,11` manzanas como línea base y se pasa a la Iteración 2 introduciendo únicamente la red de valor (`--baseline`) para comprobar si reducir la varianza del gradiente mejora el aprendizaje o si el cuello de botella real es la observación `original`.
+
+#### Iteración 2 (`it02_baseline`) — Incorporación de la red crítica (`--baseline`)
+* **Hipótesis**: Restar el valor estimado $\hat{v}_w(S_t)$ para calcular la ventaja $\hat{A}_t = G_t - \hat{v}_w(S_t)$ centrará las actualizaciones del actor y reducirá la varianza entre episodios, aunque el techo de rendimiento seguirá bloqueado por la observación `original`[cite: 2, 9].
+* **Cambio**: Activar `--baseline` manteniendo `--obs original --reward sparse`[cite: 2, 4].
+* **Predicción**: Sin cambios significativos en el número de manzanas comidas (seguirá por debajo de 0,5 manzanas), ya que la red crítica tampoco dispone de características que indiquen colisiones inmediatas.
+* **Resultado**: Media de **0,05 manzanas** (`IC 95 %: [0,02, 0,08]`, `IQM: 0,05`), obteniendo `0,10` manzanas al final de la semilla 0 y `0,00` en la semilla 1 (`[0, 0, 0]` al visualizar con `--watch`). Queda demostrado empíricamente que el cuello de botella no es la varianza del gradiente de política, sino la representación del estado (`original`).
+* **Decisión**: Se mantiene `--baseline` activo para conservar la arquitectura actor-crítico y en la Iteración 3 se modifica únicamente la observación (`--obs custom`) para evaluar el impacto de nuestro vector de 12 características.
+
+#### Iteración 3 (`it03_obs_custom`) — Observación relativa con detección de peligros (`--obs custom`)
+* **Hipótesis**: Reemplazar las 35 variables originales por las 12 características de `SnakeObservation` (distancia y signo relativo a la manzana, peligro mortal inmediato en las 4 direcciones y orientación actual en *one-hot*) permitirá al agente esquivar paredes y su propio cuerpo de inmediato y generalizar su política en cualquier zona del tablero.
+* **Cambio**: Cambiar `--obs original` a `--obs custom` manteniendo `--baseline` y `--reward sparse`.
+* **Predicción**: Salto pronunciado en el número de manzanas por partida, pasando de ~0,05–0,11 a superar las 6–10 manzanas en 100.000 pasos.
+* **Resultado**: Media de **12,26 manzanas** (`IC 95 %: [10,68, 13,83]`, `IQM: 12,26`). La semilla 0 alcanza un pico de `11,25` manzanas a los 50.085 pasos (cerrando en `10,15`) y la semilla 1 alcanza `14,10` a los 50.294 pasos (cerrando en `13,75`). En la prueba visual con `--watch` logra `[10, 11, 15]` manzanas, desplazándose directamente hacia la manzana y esquivando bordes, muriendo únicamente cuando su longitud (~14–18 casillas) genera autoencierros de más de un paso de profundidad.
+* **Decisión**: Se confirma la hipótesis y se fija `--obs custom` junto con `--baseline` como nueva base. En la Iteración 4 se pasa a estudiar el efecto de la función de recompensa probando `--reward distance`.
+
+#### Iteración 4 (`it04_rew_distance`) — Recompensa densa por distancia (`--reward distance`)
+* **Hipótesis**: Añadir el *shaping* por defecto (`+0,1` al acercarse y `-0,1` al alejarse) acelerará el aprendizaje en los primeros episodios, pero al tener una magnitud elevada (`0,1` es el 10 % del valor de una manzana) penalizará en exceso los rodeos necesarios cuando la serpiente es larga, reduciendo su puntuación final respecto a `sparse`.
+* **Cambio**: Cambiar `--reward sparse` a `--reward distance` manteniendo `--obs custom` y `--baseline`.
+* **Predicción**: Subida muy rápida en la evaluación de los 25.000 pasos, seguida de un estancamiento prematuro por debajo de las 12,26 manzanas de `it03_obs_custom`.
+* **Resultado**: Media de **10,71 manzanas** (`IC 95 %: [10,17, 11,25]`, `IQM: 10,71`). En el paso 25.000 duplica la velocidad de aprendizaje de `sparse` (llegando a `8,90` y `12,80` manzanas en las semillas 0 y 1), pero a partir de ahí se estanca e incluso retrocede en la semilla 1 (`11,80` al final), obteniendo `[7, 3, 10]` en `--watch` por precipitarse en línea recta hacia la manzana sin rodear su cuerpo.
+* **Decisión**: Se descarta `--reward distance` por degradar la media final en 1,55 manzanas y se pasa a la Iteración 5 para evaluar nuestra recompensa personalizada (`--reward custom`), que reduce la escala del *shaping* diez veces (`+0,01` / `-0,015`) para conservar la guía inicial sin impedir rodeos.
+
+#### Iteración 5 (`it05_rew_custom`) — Recompensa propia asimétrica y penalización por hambre (`--reward custom`)
+* **Hipótesis**: Penalizar el truncamiento por hambre con `-0,5` y aplicar un *shaping* suave pero asimétrico (`+0,01` al acercarse, `-0,015` al alejarse) evitará que el agente oscile en bucle o dilate las partidas sin comer.
+* **Cambio**: Cambiar `--reward distance` a `--reward custom` manteniendo `--obs custom` y `--baseline`.
+* **Predicción**: Eliminación de partidas agotadas por hambre y mejora sobre las `10,71` manzanas de `distance`.
+* **Resultado**: Caída drástica a una media de **1,23 manzanas** (`IC 95 %: [1,07, 1,38]`, `IQM: 1,23`, y `[2, 1, 4]` en `--watch`). Los registros revelan la causa matemática: en la semilla 0, al pasar de `0,00` manzanas (paso 0) a `0,50` manzanas (paso 25.053), el retorno medio cae de `-1,02` a **`-2,03`**. Al acumular `-0,015` en cada paso de rodeo más `-0,5` por hambre, sobrevivir muchos pasos explorando el tablero reporta un retorno acumulado más negativo (`-2,03`) que chocar inmediatamente al inicio (`-1,02`), penalizando la supervivencia.
+* **Decisión**: Se refuta la hipótesis de penalizar la supervivencia/hambre. Dado que la recompensa `sparse` (`it03_obs_custom`, `12,26` manzanas) demostró ser superior tanto a `distance` (`10,71`) como a `custom` (`1,23`), se establece `sparse` como la mejor función de recompensa del estudio.
+
+#### Iteración 6 (`it06_batch16`) — Aumento del tamaño de lote (`--batch-episodes 16`)
+* **Hipótesis**: Tomando como referencia la mejor configuración hasta el momento (`it03_obs_custom`: `--obs custom --reward sparse --baseline`), aumentar `--batch-episodes` de 8 a 16 promediará el gradiente sobre el doble de partidas por actualización, reduciendo la varianza entre semillas, aunque realizará la mitad de pasos de optimización en 100.000 pasos.
+* **Cambio**: Cambiar `--batch-episodes 8` a `--batch-episodes 16` respecto a `it03_obs_custom` (en la tabla secuencial de `diario.py` figura además `recompensa` al haberse revertido la recompensa `custom` descartada en `it05_rew_custom`).
+* **Predicción**: Menor dispersión entre semillas (intervalo de confianza más estrecho), pero ascenso más lento hacia la meseta por el menor número de actualizaciones de gradiente.
+* **Resultado**: Media de **11,15 manzanas** (`IC 95 %: [9,92, 12,38]`, `IQM: 11,15`, y `[13, 7, 15]` en `--watch`). Aunque a los 100.000 pasos alcanza prácticamente el mismo nivel final que el lote de 8 (`10,40` en semilla 0 y `13,50` en semilla 1) y reduce la anchura del IC 95 % de `3,15` a `2,46` manzanas, a los 50.000 pasos todavía va por detrás (`9,65` y `12,00` frente a `11,25` y `14,10` en `it03_obs_custom`) por haber ejecutado la mitad de pasos de Adam.
+* **Decisión**: Se mantiene `--batch-episodes 8` (configuración de `it03_obs_custom`, con **12,26 manzanas**) como configuración ganadora de la fase de exploración por ofrecer mejor velocidad de convergencia en pasos de entorno.
+
+---
+
+### Confirmación final (5 semillas, 200.000 pasos) y comparación con SB3
+* **REINFORCE final sin baseline (`confirm_reinforce_custom`)**: `<completar>` manzanas (IC 95 %: `<completar>`, IQM: `<completar>`).
+* **REINFORCE final con baseline (`confirm_baseline_custom`)**: `<completar>` manzanas (IC 95 %: `<completar>`, IQM: `<completar>`).
+* **Referencia SB3 A2C (`a2c_custom_sparse`)**: `<completar>` manzanas (IC 95 %: `<completar>`, IQM: `<completar>`).
+* **Referencia SB3 PPO (`ppo_custom_sparse`)**: `<completar>` manzanas (IC 95 %: `<completar>`, IQM: `<completar>`).
+
+
 ## Comandos de validación tras cada fase
 
 ```bash
@@ -359,5 +516,24 @@ python scripts/lab_3_3_reinforce.py --env CartPole-v1 --seeds 0 --steps 50000
 
 # 4. Validar CartPole-v1 activando el baseline del TODO 5
 python scripts/lab_3_3_reinforce.py --env CartPole-v1 --baseline --seeds 0 --steps 50000
+
+# --- FASE 1: EXPLORACIÓN BARATA (2 semillas, 100.000 pasos) ---
+python scripts/lab_3_3_reinforce.py --obs original --reward sparse --seeds 0,1 --steps 100000 --tag it01_original
+python scripts/lab_3_3_reinforce.py --obs original --reward sparse --baseline --seeds 0,1 --steps 100000 --tag it02_baseline
+python scripts/lab_3_3_reinforce.py --obs custom --reward sparse --baseline --seeds 0,1 --steps 100000 --tag it03_obs_custom
+python scripts/lab_3_3_reinforce.py --obs custom --reward distance --baseline --seeds 0,1 --steps 100000 --tag it04_rew_distance
+python scripts/lab_3_3_reinforce.py --obs custom --reward custom --baseline --seeds 0,1 --steps 100000 --tag it05_rew_custom
+python scripts/lab_3_3_reinforce.py --obs custom --reward custom --baseline --batch-episodes 16 --seeds 0,1 --steps 100000 --tag it06_batch16
+
+# Generar la tabla de las 6 iteraciones para pegar en DIARIO.md
+python scripts/diario.py logs/lab_3_3 --configs it01_original,it02_baseline,it03_obs_custom,it04_rew_distance,it05_rew_custom,it06_batch16 --out docs/tabla_exploracion.md
+
+# --- FASE 2: CONFIRMACIÓN CARA (5 semillas, 200.000 pasos) ---
+python scripts/lab_3_3_reinforce.py --obs custom --reward sparse --seeds 0-4 --steps 200000 --tag confirm_reinforce
+python scripts/lab_3_3_reinforce.py --obs custom --reward sparse --baseline --seeds 0-4 --steps 200000 --tag confirm_baseline
+python scripts/lab_3_3_referencia_sb3.py --obs custom --reward sparse --seeds 0-4 --steps 200000
+
+# Generar gráfica comparativa final y tabla de confirmación
+python scripts/plot_results.py logs/lab_3_3 --configs confirm_reinforce,confirm_baseline,a2c_custom_sparse,ppo_custom_sparse --metric score --out docs/comparativa_final.png
 
 ```

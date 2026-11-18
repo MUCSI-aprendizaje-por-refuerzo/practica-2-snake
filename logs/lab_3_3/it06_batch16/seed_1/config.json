@@ -1,0 +1,23 @@
+{
+  "check": false,
+  "watch": null,
+  "gif": null,
+  "env": "snake",
+  "obs": "custom",
+  "reward": "sparse",
+  "grid": 12,
+  "seeds": "0,1",
+  "steps": 100000,
+  "baseline": true,
+  "gamma": 0.99,
+  "lr": 0.001,
+  "lr_value": 0.001,
+  "hidden": 64,
+  "batch_episodes": 16,
+  "normalize": true,
+  "eval_every": 25000,
+  "eval_episodes": 20,
+  "tag": "it06_batch16",
+  "seed": 1,
+  "config": "it06_batch16"
+}

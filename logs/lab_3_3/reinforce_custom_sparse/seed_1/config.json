@@ -3,11 +3,11 @@
   "watch": null,
   "gif": null,
   "env": "snake",
-  "obs": "original",
+  "obs": "custom",
   "reward": "sparse",
   "grid": 12,
-  "seeds": "0,1",
-  "steps": 100000,
+  "seeds": "0-4",
+  "steps": 200000,
   "baseline": false,
   "gamma": 0.99,
   "lr": 0.001,
@@ -17,6 +17,7 @@
   "normalize": true,
   "eval_every": 25000,
   "eval_episodes": 20,
+  "tag": null,
   "seed": 1,
-  "config": "reinforce_original_sparse"
+  "config": "reinforce_custom_sparse"
 }

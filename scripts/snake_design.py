@@ -40,11 +40,41 @@ class SnakeObservation(gym.ObservationWrapper):
     def __init__(self, env: gym.Env):
         super().__init__(env)
         # TODO 6: definid self.observation_space (spaces.Box con low, high, shape y dtype=np.float32).
-        raise NotImplementedError("TODO 6: define el espacio de observación")
+        # raise NotImplementedError("TODO 6: define el espacio de observación")
+        self.observation_space = spaces.Box(
+            low=-1.0, high=1.0, shape=(12,), dtype=np.float32
+        )
 
     def observation(self, obs: np.ndarray) -> np.ndarray:
         # TODO 6: construid la observación a partir de self.env.unwrapped (ignorad `obs` si queréis).
-        raise NotImplementedError("TODO 6: construye la observación")
+        # raise NotImplementedError("TODO 6: construye la observación")
+        u = self.env.unwrapped
+        n = float(u.grid_size)
+        hx, hy = u.snake[0]
+        ax, ay = u.apple
+
+        # 1. Posición relativa de la manzana (distancia normalizada y signo)
+        dx_norm = (ax - hx) / n
+        dy_norm = (ay - hy) / n
+        dx_sign = float(np.sign(ax - hx))
+        dy_sign = float(np.sign(ay - hy))
+
+        # 2. Peligro inmediato en las 4 acciones posibles (pared o cuerpo)
+        # Se excluye el último segmento (u.snake[:-1]) porque la cola avanza al moverse
+        body = set(u.snake[:-1])
+        dangers = []
+        for a in range(4):
+            mx, my = MOVES[a]
+            nx, ny = hx + mx, hy + my
+            out_of_bounds = not (0 <= nx < u.grid_size and 0 <= ny < u.grid_size)
+            hit_body = (nx, ny) in body
+            dangers.append(1.0 if (out_of_bounds or hit_body) else 0.0)
+
+        # 3. Dirección actual de la serpiente (one-hot de 4 posiciones)
+        current_dir = [1.0 if u.direction == a else 0.0 for a in range(4)]
+
+        features = [dx_norm, dy_norm, dx_sign, dy_sign] + dangers + current_dir
+        return np.array(features, dtype=np.float32)
 
 
 # =========================================================================== TODO 7
@@ -58,7 +88,33 @@ class SnakeReward(gym.Wrapper):
     def step(self, action):
         obs, reward, terminated, truncated, info = self.env.step(action)
         # TODO 7: modificad `reward` usando el estado de self.env.unwrapped e `info`.
-        raise NotImplementedError("TODO 7: define tu recompensa")
+        # raise NotImplementedError("TODO 7: define tu recompensa")
+        u = self.env.unwrapped
+        # Distancia Manhattan a la manzana ANTES de dar el paso
+        old_dist = u._apple_distance()
+
+        obs, reward, terminated, truncated, info = self.env.step(action)
+
+        # TODO 7: modificad `reward` usando el estado de self.env.unwrapped e `info`.
+        if terminated:
+            # Victoria si llena todo el tablero; choque contra pared o cuerpo en caso contrario
+            if len(u.snake) == u.grid_size * u.grid_size:
+                reward = 2.0
+            else:
+                reward = -1.0
+        elif truncated:
+            # Castigar morir de hambre para evitar que dé vueltas dilatando la partida
+            reward = -0.5
+        elif reward > 0.0:
+            # Ha comido una manzana (en modo base "sparse", reward == 1.0)
+            reward = 1.0
+        else:
+            # Paso normal sin comer: guía suave asimétrica para evitar el efecto cobra
+            new_dist = u._apple_distance()
+            if new_dist < old_dist:
+                reward = 0.01
+            else:
+                reward = -0.015
         return obs, reward, terminated, truncated, info
 
 
