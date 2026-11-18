@@ -64,11 +64,20 @@ class PolicyNet(nn.Module):
         super().__init__()
         # TODO 1: una MLP con 2 capas ocultas de `hidden` unidades y activación tanh,
         #         y una capa de salida lineal con n_actions unidades.
+
+        self.net = nn.Sequential(
+            nn.Linear(obs_dim, hidden),   # Capa 1: de entrada a oculta 1
+            nn.Tanh(),                    # Activación de la oculta 1
+            nn.Linear(hidden, hidden),    # Capa 2: de oculta 1 a oculta 2
+            nn.Tanh(),                    # Activación de la oculta 2
+            nn.Linear(hidden, n_actions)  # Capa de salida: de oculta 2 a acciones
+        )
+
         raise NotImplementedError("TODO 1: define la red de política")
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         # TODO 1: devuelve los logits.
-        raise NotImplementedError("TODO 1: forward de la red de política")
+        raise self.net(obs)
 
     def distribution(self, obs: torch.Tensor) -> torch.distributions.Categorical:
         """Distribución sobre acciones. Ya está hecha: usadla en collect_episode."""
