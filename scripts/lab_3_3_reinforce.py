@@ -64,11 +64,21 @@ class PolicyNet(nn.Module):
         super().__init__()
         # TODO 1: una MLP con 2 capas ocultas de `hidden` unidades y activación tanh,
         #         y una capa de salida lineal con n_actions unidades.
-        raise NotImplementedError("TODO 1: define la red de política")
+        # raise NotImplementedError("TODO 1: define la red de política")
+        # Resulto a partir de Preparacion_Lab_3_3_PyTorch_Gymnasium_REINFORCE.ipynb "Redes neuronales con torch.nn"
+        self.net = nn.Sequential(
+            nn.Linear(obs_dim, hidden),   # Capa 1: de entrada a oculta 1
+            nn.Tanh(),                    # Activación de la oculta 1
+            nn.Linear(hidden, hidden),    # Capa 2: de oculta 1 a oculta 2
+            nn.Tanh(),                    # Activación de la oculta 2
+            nn.Linear(hidden, n_actions)  # Capa de salida: de oculta 2 a acciones
+        )
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         # TODO 1: devuelve los logits.
-        raise NotImplementedError("TODO 1: forward de la red de política")
+        # raise NotImplementedError("TODO 1: forward de la red de política")
+        # Resulto a partir de Preparacion_Lab_3_3_PyTorch_Gymnasium_REINFORCE.ipynb "Redes neuronales con torch.nn"
+        return self.net(obs)
 
     def distribution(self, obs: torch.Tensor) -> torch.distributions.Categorical:
         """Distribución sobre acciones. Ya está hecha: usadla en collect_episode."""
@@ -85,7 +95,13 @@ def reward_to_go(rewards: list[float], gamma: float) -> torch.Tensor:
     Pista: se calcula en una sola pasada recorriendo el episodio hacia atrás.
     """
     # TODO 2
-    raise NotImplementedError("TODO 2: reward_to_go")
+    # raise NotImplementedError("TODO 2: reward_to_go")
+    T = len(rewards)
+    G_t = torch.zeros(T, dtype=torch.float32)
+
+    for t, r in enumerate(reversed(rewards)):
+      G_t[T - t - 1] = r if t == 0 else r + gamma * G_t[T - t]
+    return G_t
 
 
 # =========================================================================== TODO 3
@@ -109,7 +125,36 @@ def collect_episode(env: gym.Env, policy: PolicyNet, seed: int | None = None) ->
         REINFORCE? ¿Y al baseline?
     """
     # TODO 3
-    raise NotImplementedError("TODO 3: collect_episode")
+    # raise NotImplementedError("TODO 3: collect_episode")
+    # Resulto a partir de Preparacion_Lab_3_3_PyTorch_Gymnasium_REINFORCE.ipynb "Jugar un episodio con una política aleatoria".
+    # Resulto a partir de Unidad_3_RL_Metodos_avanzados_2026-2027_con_notas_v3.pdf "Tres líneas hacen el paso de reforzar".
+    obs, info = env.reset(seed=seed)
+    obs_list, actions_list, log_probs_list, rewards_list = [], [], [], []
+    done = False
+
+    while not done:
+        obs_tensor = torch.as_tensor(obs, dtype=torch.float32)
+        action_dist = policy.distribution(obs_tensor)
+        action = action_dist.sample()
+        log_prob = action_dist.log_prob(action)
+
+        obs_list.append(obs_tensor)
+        actions_list.append(action)
+        log_probs_list.append(log_prob)
+
+        obs, reward, terminated, truncated, info = env.step(action.item())
+        rewards_list.append(reward)
+        done = terminated or truncated
+
+    return {
+        "obs": torch.stack(obs_list),
+        "actions": torch.tensor(actions_list, dtype=torch.long),
+        "log_probs": torch.stack(log_probs_list),
+        "rewards": rewards_list,
+        "return": sum(rewards_list),
+        "length": len(rewards_list),
+        "score": info.get("score", 0)
+    }
 
 
 # =========================================================================== TODO 5 (red)
@@ -119,11 +164,21 @@ class ValueNet(nn.Module):
     def __init__(self, obs_dim: int, hidden: int = 64):
         super().__init__()
         # TODO 5: MLP con 2 capas ocultas (tanh) y una salida escalar.
-        raise NotImplementedError("TODO 5: define la red de valor")
+        # raise NotImplementedError("TODO 5: define la red de valor")
+        # Resulto a partir de Preparacion_Lab_3_3_PyTorch_Gymnasium_REINFORCE.ipynb "11. Baseline: una red que predice el valor".
+        self.net = nn.Sequential(
+            nn.Linear(obs_dim, hidden),   # Capa 1: de entrada a oculta 1
+            nn.Tanh(),                    # Activación de la oculta 1
+            nn.Linear(hidden, hidden),    # Capa 2: de oculta 1 a oculta 2
+            nn.Tanh(),                    # Activación de la oculta 2
+            nn.Linear(hidden, 1)          # Capa de salida: de oculta 2 a un valor escalar
+        )
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         # TODO 5: devuelve un tensor [B] (ojo con la última dimensión).
-        raise NotImplementedError("TODO 5: forward de la red de valor")
+        # raise NotImplementedError("TODO 5: forward de la red de valor")
+        # Resulto a partir de Preparacion_Lab_3_3_PyTorch_Gymnasium_REINFORCE.ipynb "11. Baseline: una red que predice el valor".
+        return self.net(obs).squeeze(-1)
 
 
 # =========================================================================== TODO 4 y 5
@@ -147,7 +202,25 @@ def policy_loss(episodes: list[dict], gamma: float, value_net: ValueNet | None =
       - Decidid y justificad en el informe si normalizáis G, Â o ninguno.
     """
     # TODO 4 / TODO 5
-    raise NotImplementedError("TODO 4: policy_loss")
+    # raise NotImplementedError("TODO 4: policy_loss")
+    # Resulto a partir de Preparacion_Lab_3_3_PyTorch_Gymnasium_REINFORCE.ipynb "9. La pérdida de REINFORCE: actualizar la probabilidad de las acciones".
+    all_log_probs = torch.cat([ep["log_probs"] for ep in episodes])
+    all_returns = torch.cat([reward_to_go(ep["rewards"], gamma) for ep in episodes])
+
+    if value_net is not None:
+        all_obs = torch.cat([ep["obs"] for ep in episodes])
+        values = value_net(all_obs)
+        advantages = all_returns - values.detach()
+        loss_v = nn.functional.mse_loss(values, all_returns)
+    else:
+        advantages = all_returns
+        loss_v = None
+
+    if normalize:
+        advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+
+    loss_pi = -(all_log_probs * advantages).mean()
+    return loss_pi, loss_v
 
 
 # =========================================================================== (hecho)
@@ -165,7 +238,7 @@ def config_name(args) -> str:
 
 
 @torch.no_grad()
-def evaluate(policy: PolicyNet, env: gym.Env, n_episodes: int, seed: int) -> tuple[list[float], list[int]]:
+def evaluate(policy: PolicyNet, env: gym.Env, n_episodes: int, seed: int) -> tuple[list[float], list[int] | None]:
     """Evalúa la política determinista (acción más probable) en un entorno aparte."""
     act = lambda obs: int(torch.argmax(policy(torch.as_tensor(obs, dtype=torch.float32))).item())
     if "score" in env.reset(seed=seed)[1]:                # Snake: también manzanas por partida
