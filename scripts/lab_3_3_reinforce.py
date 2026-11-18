@@ -162,11 +162,19 @@ class ValueNet(nn.Module):
     def __init__(self, obs_dim: int, hidden: int = 64):
         super().__init__()
         # TODO 5: MLP con 2 capas ocultas (tanh) y una salida escalar.
-        raise NotImplementedError("TODO 5: define la red de valor")
+        # Resulto a partir de Preparacion_Lab_3_3_PyTorch_Gymnasium_REINFORCE.ipynb "11. Baseline: una red que predice el valor".
+        self.net = nn.Sequential(
+            nn.Linear(obs_dim, hidden),   # Capa 1: de entrada a oculta 1
+            nn.Tanh(),                    # Activación de la oculta 1
+            nn.Linear(hidden, hidden),    # Capa 2: de oculta 1 a oculta 2
+            nn.Tanh(),                    # Activación de la oculta 2
+            nn.Linear(hidden, 1)          # Capa de salida: de oculta 2 a un valor escalar
+        )
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         # TODO 5: devuelve un tensor [B] (ojo con la última dimensión).
-        raise NotImplementedError("TODO 5: forward de la red de valor")
+        # Resulto a partir de Preparacion_Lab_3_3_PyTorch_Gymnasium_REINFORCE.ipynb "11. Baseline: una red que predice el valor".
+        return self.net(obs).squeeze(-1)
 
 
 # =========================================================================== TODO 4 y 5
@@ -190,7 +198,24 @@ def policy_loss(episodes: list[dict], gamma: float, value_net: ValueNet | None =
       - Decidid y justificad en el informe si normalizáis G, Â o ninguno.
     """
     # TODO 4 / TODO 5
-    raise NotImplementedError("TODO 4: policy_loss")
+    # Resulto a partir de Preparacion_Lab_3_3_PyTorch_Gymnasium_REINFORCE.ipynb "9. La pérdida de REINFORCE: actualizar la probabilidad de las acciones".
+    all_log_probs = torch.cat([ep["log_probs"] for ep in episodes])
+    all_returns = torch.cat([reward_to_go(ep["rewards"], gamma) for ep in episodes])
+
+    if value_net is not None:
+        all_obs = torch.cat([ep["obs"] for ep in episodes])
+        values = value_net(all_obs)
+        advantages = all_returns - values.detach()
+        loss_v = nn.functional.mse_loss(values, all_returns)
+    else:
+        advantages = all_returns
+        loss_v = None
+
+    if normalize:
+        advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+
+    loss_pi = -(all_log_probs * advantages).mean()
+    return loss_pi, loss_v
 
 
 # =========================================================================== (hecho)
