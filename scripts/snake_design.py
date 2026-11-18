@@ -13,6 +13,7 @@ Para medir el rendimiento NO se usa el retorno (depende de la recompensa que eli
 sino el número de manzanas por partida (info["score"]): así se pueden comparar diseños.
 """
 from __future__ import annotations
+from collections import deque
 
 import gymnasium as gym
 import numpy as np
@@ -42,8 +43,30 @@ class SnakeObservation(gym.ObservationWrapper):
         # TODO 6: definid self.observation_space (spaces.Box con low, high, shape y dtype=np.float32).
         # raise NotImplementedError("TODO 6: define el espacio de observación")
         self.observation_space = spaces.Box(
-            low=-1.0, high=1.0, shape=(12,), dtype=np.float32
+            low=-1.0, high=1.0, shape=(20,), dtype=np.float32
         )
+
+    def _flood_fill(self, start: tuple[int, int], body: set[tuple[int, int]],tail: tuple[int, int], grid_size: int) -> tuple[int, bool]:
+        if not (0 <= start[0] < grid_size and 0 <= start[1] < grid_size) or start in body:
+            return 0, False
+
+        visited = {start}
+        queue = deque([start])
+
+        while queue:
+            cx, cy = queue.popleft()              
+            for dx, dy in MOVES.values():
+                nx, ny = cx + dx, cy + dy
+
+                
+                if 0 <= nx < grid_size and 0 <= ny < grid_size:
+                    pos = (nx, ny)
+                    
+                    if pos not in body and pos not in visited:
+                        visited.add(pos)
+                        queue.append(pos)
+
+        return len(visited), (tail in visited)
 
     def observation(self, obs: np.ndarray) -> np.ndarray:
         # TODO 6: construid la observación a partir de self.env.unwrapped (ignorad `obs` si queréis).
@@ -52,7 +75,8 @@ class SnakeObservation(gym.ObservationWrapper):
         n = float(u.grid_size)
         hx, hy = u.snake[0]
         ax, ay = u.apple
-
+        tail = u.snake[-1]
+        
         # 1. Posición relativa de la manzana (distancia normalizada y signo)
         dx_norm = (ax - hx) / n
         dy_norm = (ay - hy) / n
@@ -62,7 +86,11 @@ class SnakeObservation(gym.ObservationWrapper):
         # 2. Peligro inmediato en las 4 acciones posibles (pared o cuerpo)
         # Se excluye el último segmento (u.snake[:-1]) porque la cola avanza al moverse
         body = set(u.snake[:-1])
+        free_cells = max(1, u.grid_size * u.grid_size - len(body))
+
         dangers = []
+        area_ratios = []
+        can_reach_tail = []
         for a in range(4):
             mx, my = MOVES[a]
             nx, ny = hx + mx, hy + my
@@ -70,10 +98,14 @@ class SnakeObservation(gym.ObservationWrapper):
             hit_body = (nx, ny) in body
             dangers.append(1.0 if (out_of_bounds or hit_body) else 0.0)
 
+            area, reaches_tail = self._flood_fill((nx, ny), body, tail, u.grid_size)
+            area_ratios.append(min(1.0, area / free_cells))
+            can_reach_tail.append(1.0 if reaches_tail else 0.0)
+
         # 3. Dirección actual de la serpiente (one-hot de 4 posiciones)
         current_dir = [1.0 if u.direction == a else 0.0 for a in range(4)]
 
-        features = [dx_norm, dy_norm, dx_sign, dy_sign] + dangers + current_dir
+        features = [dx_norm, dy_norm, dx_sign, dy_sign] + dangers + current_dir + area_ratios + can_reach_tail
         return np.array(features, dtype=np.float32)
 
 
