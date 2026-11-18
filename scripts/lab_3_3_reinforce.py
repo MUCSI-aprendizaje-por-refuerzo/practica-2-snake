@@ -224,6 +224,7 @@ def make_env(args) -> gym.Env:
 
 
 def config_name(args) -> str:
+    if getattr(args, "tag", None): return args.tag
     name = "reinforce_baseline" if args.baseline else "reinforce"
     if args.env == "snake":
         return f"{name}_{args.obs}_{args.reward}"
@@ -438,6 +439,7 @@ def main():
     p.add_argument("--no-normalize", dest="normalize", action="store_false")
     p.add_argument("--eval-every", type=int, default=25_000)
     p.add_argument("--eval-episodes", type=int, default=20)
+    p.add_argument("--tag", default=None, help="nombre de la carpeta de la iteración")
     args = p.parse_args()
 
     if args.check:

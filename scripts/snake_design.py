@@ -124,7 +124,12 @@ class SnakeReward(gym.Wrapper):
         old_dist = u._apple_distance()
 
         obs, reward, terminated, truncated, info = self.env.step(action)
+        dx, dy = MOVES[action]
+        hx, hy = u.snake[0]
+        head = (hx + dx, hy + dy)
 
+        ate = head == u._apple_distance()
+        
         if terminated:
             if len(u.snake) == u.grid_size * u.grid_size:
                 reward = 2.0
@@ -132,14 +137,15 @@ class SnakeReward(gym.Wrapper):
                 reward = -1.0
         elif truncated:
             reward = -0.5
-        elif reward > 0.0:
-            reward = 1.0
         else:
             new_dist = u._apple_distance()
             if new_dist < old_dist:
-                reward = 0.01
+                reward = 0.1
             else:
                 reward = -0.015
+
+        if ate:
+            reward += 100.0
 
         return obs, float(reward), terminated, truncated, info
 
