@@ -11,6 +11,9 @@ su vez adaptaba TheAILearner). Cambios respecto al original:
   - La manzana aparece siempre en una casilla libre.
   - Se corrige un error del original: step() devolvía la recompensa ACUMULADA
     (total_reward) en lugar de la recompensa del paso.
+  - info["fin"] dice cómo acabó la partida: "pared", "cuerpo" (también al girar hacia
+    atrás), "hambre" o "victoria"
+    (None mientras sigue). Sirve para diagnosticar qué limita al agente.
 
 Acciones (absolutas, como en el original):  0 izquierda · 1 derecha · 2 abajo · 3 arriba
 Ir en sentido contrario al movimiento hace chocar la cabeza con el cuello: termina.
@@ -25,7 +28,7 @@ Recompensa (reward_mode):
 
 Estado accesible para diseñar observaciones y recompensas propias (env.unwrapped):
     snake (lista de casillas (x, y), la cabeza primero) · apple · direction · grid_size
-    steps_since_apple · score
+    steps_since_apple · score · end_reason
 """
 from __future__ import annotations
 
@@ -59,6 +62,7 @@ class SnakeEnv(gym.Env):
         self.direction = 1
         self.score = 0
         self.steps_since_apple = 0
+        self.end_reason: str | None = None
         self.prev_actions: deque = deque(maxlen=history)
 
     # ------------------------------------------------------------------ dinámica
@@ -69,6 +73,7 @@ class SnakeEnv(gym.Env):
         self.direction = 1
         self.score = 0
         self.steps_since_apple = 0
+        self.end_reason = None
         self.prev_actions = deque([-1] * self.history, maxlen=self.history)
         self._place_apple()
         if self.render_mode == "human":
@@ -96,12 +101,14 @@ class SnakeEnv(gym.Env):
 
         if terminated:
             reward = -1.0
+            self.end_reason = "pared" if out else "cuerpo"
         elif ate:
             reward = 1.0
             self.score += 1
             self.steps_since_apple = 0
             if len(self.snake) == self.grid_size * self.grid_size:
                 terminated = True                                 # tablero lleno: victoria
+                self.end_reason = "victoria"
             else:
                 self._place_apple()
         else:
@@ -110,6 +117,8 @@ class SnakeEnv(gym.Env):
             if self.reward_mode == "distance":
                 reward += 0.1 if self._apple_distance() < old_dist else -0.1
             truncated = self.steps_since_apple >= self.max_hunger
+            if truncated:
+                self.end_reason = "hambre"
 
         if self.render_mode == "human":
             self.render()
@@ -132,7 +141,7 @@ class SnakeEnv(gym.Env):
         return np.clip(np.array(base + hist, dtype=np.float32), -1.0, 1.0)
 
     def _info(self) -> dict:
-        return {"score": self.score, "length": len(self.snake)}
+        return {"score": self.score, "length": len(self.snake), "fin": self.end_reason}
 
     # ------------------------------------------------------------------ dibujo
     def render(self):
@@ -185,13 +194,15 @@ if __name__ == "__main__":
     print("check_env: OK")
 
     env = gym.make(ENV_ID, grid_size=args.grid, render_mode="human" if args.human else None)
-    scores, lengths = [], []
-    for ep in range(50 if not args.human else 10):
+    from collections import Counter
+    scores, lengths, ends = [], [], Counter()
+    for ep in range(50 if not args.human else 2):
         obs, info = env.reset(seed=ep)
         done, t = False, 0
         while not done:
             obs, r, term, trunc, info = env.step(env.action_space.sample())
             done, t = term or trunc, t + 1
-        scores.append(info["score"]); lengths.append(t)
+        scores.append(info["score"]); lengths.append(t); ends[info["fin"]] += 1
     env.close()
     print(f"Política aleatoria: {np.mean(scores):.2f} manzanas por partida, {np.mean(lengths):.1f} pasos de media")
+    print("Cómo acaban las partidas:", dict(ends))

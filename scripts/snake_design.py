@@ -5,7 +5,12 @@ REINFORCE (lab_3_3_reinforce.py) y las referencias de SB3 (lab_3_3_referencia_sb
 así que la comparación entre algoritmos es justa.
 
     TODO 6  SnakeObservation   una observación mejor que la "original"
-    TODO 7  SnakeReward        una recompensa propia (opcional pero valorada)
+    TODO 7  SnakeReward        una recompensa propia (si decidís cambiarla)
+
+Regla: la observación DESCRIBE el estado; no puede contener acciones recomendadas ni el
+resultado de una búsqueda (BFS, A*, una heurística que decida). Los rasgos calculados,
+como las casillas libres en cada dirección, se permiten si se declaran en el diario.
+Cada cambio de diseño es una iteración del diario (lanzadla con su propio --tag).
 
 Uso desde los scripts:   --obs original|custom   --reward sparse|distance|custom
 
@@ -13,7 +18,6 @@ Para medir el rendimiento NO se usa el retorno (depende de la recompensa que eli
 sino el número de manzanas por partida (info["score"]): así se pueden comparar diseños.
 """
 from __future__ import annotations
-from collections import deque
 
 import gymnasium as gym
 import numpy as np
@@ -36,77 +40,13 @@ class SnakeObservation(gym.ObservationWrapper):
       - ¿Necesita el agente coordenadas absolutas o le basta información relativa a la cabeza?
       - ¿Cómo sabe si el siguiente paso en cada dirección es mortal?
       - ¿Qué tamaño de observación es razonable para una red pequeña?
+
+    Regla: describe el estado, no recomiendes acciones (ver la cabecera del fichero).
     """
 
-    def __init__(self, env: gym.Env):
-        super().__init__(env)
-        # TODO 6: definid self.observation_space (spaces.Box con low, high, shape y dtype=np.float32).
-        # raise NotImplementedError("TODO 6: define el espacio de observación")
-        self.observation_space = spaces.Box(
-            low=-1.0, high=1.0, shape=(20,), dtype=np.float32
-        )
-
-    def _flood_fill(self, start: tuple[int, int], body: set[tuple[int, int]],tail: tuple[int, int], grid_size: int) -> tuple[int, bool]:
-        if not (0 <= start[0] < grid_size and 0 <= start[1] < grid_size) or start in body:
-            return 0, False
-
-        visited = {start}
-        queue = deque([start])
-
-        while queue:
-            cx, cy = queue.popleft()              
-            for dx, dy in MOVES.values():
-                nx, ny = cx + dx, cy + dy
-
-                
-                if 0 <= nx < grid_size and 0 <= ny < grid_size:
-                    pos = (nx, ny)
-                    
-                    if pos not in body and pos not in visited:
-                        visited.add(pos)
-                        queue.append(pos)
-
-        return len(visited), (tail in visited)
-
+    # TODO 6 (base): de momento, la observación original sin cambios.
     def observation(self, obs: np.ndarray) -> np.ndarray:
-        # TODO 6: construid la observación a partir de self.env.unwrapped (ignorad `obs` si queréis).
-        # raise NotImplementedError("TODO 6: construye la observación")
-        u = self.env.unwrapped
-        n = float(u.grid_size)
-        hx, hy = u.snake[0]
-        ax, ay = u.apple
-        tail = u.snake[-1]
-        
-        # 1. Posición relativa de la manzana (distancia normalizada y signo)
-        dx_norm = (ax - hx) / n
-        dy_norm = (ay - hy) / n
-        dx_sign = float(np.sign(ax - hx))
-        dy_sign = float(np.sign(ay - hy))
-
-        # 2. Peligro inmediato en las 4 acciones posibles (pared o cuerpo)
-        # Se excluye el último segmento (u.snake[:-1]) porque la cola avanza al moverse
-        body = set(u.snake[:-1])
-        free_cells = max(1, u.grid_size * u.grid_size - len(body))
-
-        dangers = []
-        area_ratios = []
-        can_reach_tail = []
-        for a in range(4):
-            mx, my = MOVES[a]
-            nx, ny = hx + mx, hy + my
-            out_of_bounds = not (0 <= nx < u.grid_size and 0 <= ny < u.grid_size)
-            hit_body = (nx, ny) in body
-            dangers.append(1.0 if (out_of_bounds or hit_body) else 0.0)
-
-            area, reaches_tail = self._flood_fill((nx, ny), body, tail, u.grid_size)
-            area_ratios.append(min(1.0, area / free_cells))
-            can_reach_tail.append(1.0 if reaches_tail else 0.0)
-
-        # 3. Dirección actual de la serpiente (one-hot de 4 posiciones)
-        current_dir = [1.0 if u.direction == a else 0.0 for a in range(4)]
-
-        features = [dx_norm, dy_norm, dx_sign, dy_sign] + dangers + current_dir + area_ratios + can_reach_tail
-        return np.array(features, dtype=np.float32)
+        return obs
 
 
 # =========================================================================== TODO 7
@@ -115,33 +55,16 @@ class SnakeReward(gym.Wrapper):
 
     Recordad la U2 (diseño de recompensas, efecto cobra): el agente maximizará
     exactamente lo que premiéis, aunque no sea lo que queríais.
+
+    Podéis quedaros con "sparse" si lo justificáis; cambiar la recompensa es una iteración
+    más del diario. Si la cambiáis, comprobad que las manzanas suben, no solo el retorno.
     """
 
+    # TODO 7 (base): de momento, la recompensa original sin cambios.
     def step(self, action):
         obs, reward, terminated, truncated, info = self.env.step(action)
-        # TODO 7: modificad `reward` usando el estado de self.env.unwrapped e `info`.
-        u = self.env.unwrapped
-        old_dist = u._apple_distance()
+        return obs, reward, terminated, truncated, info
 
-        obs, reward, terminated, truncated, info = self.env.step(action)
-
-        if terminated:
-            if len(u.snake) == u.grid_size * u.grid_size:
-                reward = 2.0
-            else:
-                reward = -1.0
-        elif truncated:
-            reward = -0.5
-        elif reward > 0.0:
-            reward = 1.0
-        else:
-            new_dist = u._apple_distance()
-            if new_dist < old_dist:
-                reward = 0.01
-            else:
-                reward = -0.015
-
-        return obs, float(reward), terminated, truncated, info
 
 # =========================================================================== (hecho)
 def make_snake_env(obs: str = "original", reward: str = "sparse", grid_size: int = 12,
@@ -160,8 +83,12 @@ def make_snake_env(obs: str = "original", reward: str = "sparse", grid_size: int
     return env
 
 
-def evaluate_snake(act, env: gym.Env, n_episodes: int, seed: int) -> tuple[list[float], list[int]]:
-    """Juega n partidas con act(obs) -> acción. Devuelve (retornos, manzanas por partida)."""
+def evaluate_snake(act, env: gym.Env, n_episodes: int, seed: int,
+                   ends: list | None = None) -> tuple[list[float], list[int]]:
+    """Juega n partidas con act(obs) -> acción. Devuelve (retornos, manzanas por partida).
+
+    Si se pasa la lista `ends`, añade cómo acabó cada partida (pared, cuerpo, hambre, victoria).
+    """
     returns, scores = [], []
     for i in range(n_episodes):
         obs, info = env.reset(seed=seed + i)
@@ -172,6 +99,8 @@ def evaluate_snake(act, env: gym.Env, n_episodes: int, seed: int) -> tuple[list[
             done = term or trunc
         returns.append(ret)
         scores.append(int(info["score"]))
+        if ends is not None:
+            ends.append(str(info.get("fin")))
     return returns, scores
 
 
@@ -186,13 +115,14 @@ def snake_eval_callback(eval_env: gym.Env, out_dir, eval_every: int, n_episodes:
         def __init__(self):
             super().__init__()
             self.next_eval = 0
-            self.t, self.r, self.s = [], [], []
+            self.t, self.r, self.s, self.e = [], [], [], []
 
         def _evaluate(self):
             act = lambda o: int(self.model.predict(o, deterministic=True)[0])
-            rets, scores = evaluate_snake(act, eval_env, n_episodes, seed)
-            self.t.append(self.num_timesteps); self.r.append(rets); self.s.append(scores)
-            save_evaluations(out_dir, self.t, self.r, scores=self.s)
+            ends = []
+            rets, scores = evaluate_snake(act, eval_env, n_episodes, seed, ends)
+            self.t.append(self.num_timesteps); self.r.append(rets); self.s.append(scores); self.e.append(ends)
+            save_evaluations(out_dir, self.t, self.r, scores=self.s, ends=self.e)
             self.logger.record("eval/mean_score", float(np.mean(scores)))
             self.logger.record("eval/mean_reward", float(np.mean(rets)))
 
@@ -206,6 +136,23 @@ def snake_eval_callback(eval_env: gym.Env, out_dir, eval_every: int, n_episodes:
             self._evaluate()
 
     return SnakeEval()
+
+
+def design_fingerprint() -> dict:
+    """Huella del código de SnakeObservation y SnakeReward, para el diario.
+
+    Se guarda en config.json: así diario.py detecta qué iteraciones cambiaron el código
+    del diseño aunque los argumentos (--obs custom, --reward custom) sean los mismos.
+    """
+    import hashlib
+    import inspect
+
+    def h(obj):
+        try:
+            return hashlib.sha1(inspect.getsource(obj).encode("utf-8")).hexdigest()[:8]
+        except (OSError, TypeError):
+            return "?"
+    return {"obs_code": h(globals()["SnakeObservation"]), "reward_code": h(globals()["SnakeReward"])}
 
 
 def check_design(obs: str, reward: str, grid_size: int = 12) -> None:
