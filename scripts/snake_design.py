@@ -53,9 +53,13 @@ class SnakeObservation(gym.ObservationWrapper):
     # it08: + 4 indicadores de cuerpo, en el mismo orden de acciones. Valen 1 si esa acción lleva
     # la cabeza a una casilla del cuerpo (incluido el cuello: ir hacia atrás). La cola no cuenta,
     # porque se mueve en el mismo paso.
+    # it12: de la observación original solo se conservan los 5 primeros valores (cabeza x e y,
+    # Δx y Δy a la manzana, longitud); se quita el historial de las últimas 30 acciones.
+    BASE = 5
+
     def __init__(self, env: gym.Env):
         super().__init__(env)
-        n = env.observation_space.shape[0] + 12
+        n = self.BASE + 12
         self.observation_space = spaces.Box(-1.0, 1.0, shape=(n,), dtype=np.float32)
 
     def observation(self, obs: np.ndarray) -> np.ndarray:
@@ -71,7 +75,7 @@ class SnakeObservation(gym.ObservationWrapper):
         apple = [float(ax < hx), float(ax > hx), float(ay > hy), float(ay < hy)]
         body_cells = set(u.snake[1:-1])
         body = [float((hx + MOVES[a][0], hy + MOVES[a][1]) in body_cells) for a in range(4)]
-        return np.concatenate([obs, np.array(wall + apple + body, dtype=np.float32)])
+        return np.concatenate([obs[:self.BASE], np.array(wall + apple + body, dtype=np.float32)])
 
 
 # =========================================================================== TODO 7

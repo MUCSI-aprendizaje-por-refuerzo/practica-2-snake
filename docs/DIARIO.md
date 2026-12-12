@@ -27,6 +27,7 @@ Salida de `uv run python scripts/diario.py logs/lab_3_3`. Se pega completa tras 
 | it09_baseline | REINFORCE + baseline | custom | custom | 2 | 100.286 | 9,20 | [7,42, 10,98] | 9,20 | 5 % | 95 % | 0 % | baseline |
 | it10_crash_penalty | REINFORCE + baseline | custom | custom | 2 | 100.047 | 9,55 | [9,43, 9,67] | 9,55 | 6 % | 94 % | 0 % | código de la recompensa |
 | it11_entropy | REINFORCE + baseline | custom | custom | 2 | 100.300 | 16,43 | [15,35, 17,52] | 16,43 | 8 % | 92 % | 0 % | entropía |
+| it12_no_history | REINFORCE + baseline | custom | custom | 2 | 100.200 | 22,48 | [22,45, 22,52] | 22,48 | 12 % | 85 % | 2 % | código de la observación |
 
 Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y Hambre: cómo acabaron esas partidas.
 
@@ -199,7 +200,24 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
   - **Muertes:** siguen siendo casi todas contra el cuerpo (92 %; pared 8 %), pero cambia cómo muere. En it10, 92 de 100 muertes eran evitables (quedaba una acción segura y el indicador de la elegida valía 1); ahora solo 36 de 100. Las otras 64 son partidas en que la serpiente queda atrapada, con las 4 acciones mortales (it10: 8). Ahora respeta los indicadores y muere sobre todo porque se encierra, algo que los indicadores de un solo paso no pueden ver. La serpiente mide de media 20,7 y 22,5 casillas al morir (it10: 15,6 y 15,5).
 - **Decisión.** Se queda el bonus de entropía (`--entropy 0.15`) por la clara mejora: 16,43 manzanas frente a 9,55, con intervalos que no se solapan.
 
-### it12_ · (nombre)
+### it12_no_history · sin historial de acciones, ahora con entropía
+
+- **Hipótesis.** El historial de las últimas 30 acciones es ruido que frena el aprendizaje: son 30 de las 47 entradas, pesan en la red mucho más que la información de la manzana (unas 5 veces más que la distancia a la manzana, ver it06), y lo que importa para decidir ya lo describen los indicadores de pared, manzana y cuerpo. En it06 quitarlo salió mal porque la política colapsó a un recorrido fijo, pero ese problema era de exploración y en it11 la entropía lo ha resuelto: la política ya no colapsa (50 recorridos distintos en 50 partidas).
+- **Cambio (una sola variable: TODO 6).** Se quita de la observación el historial de las últimas 30 acciones.
+  - Detalles de implementación: de la observación original solo se conservan la posición de la cabeza (x, y), la distancia a la manzana (Δx, Δy) y la longitud, más los 12 indicadores de it03, it07 e it08 (pared, dirección de la manzana y cuerpo). La observación pasa de 47 a 17 valores. Es el mismo cambio que se descartó en it06, pero ahora con los indicadores y con el bonus de entropía. La recompensa de it10, `--baseline` y `--entropy 0.15` no cambian.
+- **Predicción (escrita antes de lanzar).** El ruido bajará, lo que permitirá al agente tomar mejores decisiones con la información que recibe. Por eso las manzanas por partida subirán respecto a it11 y más pasos acercarán a la manzana que al azar. Nota: predicción informada por una prueba exploratoria fuera del diario, que dio 22,48 manzanas.
+- **Comando.**
+  ```bash
+  uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --baseline --entropy 0.15 --seeds 0,1 --steps 100000 --tag it12_no_history
+  ```
+- **Resultado.** 22,48 manzanas, IC 95 % [22,45, 22,52], contra 16,43 [15,35, 17,52] de it11: los intervalos no se solapan. La predicción se cumple:
+  - **Más manzanas y aprende aún más deprisa:** a los 25 000 pasos ya come 17,00 y 15,75 manzanas (it11: 10,05 y 11,00). Las evaluaciones oscilan en lo alto: la semilla 0 llega a 24,90 a los 50 000 pasos y acaba en 19,60; la semilla 1 acaba en 25,00. Con la política greedy, 50 partidas por semilla: 21,50 y 22,54 manzanas por partida (it11: 17,68 y 19,50), en partidas de 202,6 y 222,4 pasos (it11: 155,6 y 198,3).
+  - **Más pasos hacia la manzana que al azar:** sí, el 93 % y el 91 % de los pasos le acercan a la manzana, frente al 51 % y 53 % de elegir al azar entre acciones seguras. Ya pasaba en it11 (96 % y 90 %), así que la mejora no viene de ir más directo a la manzana.
+  - **Mejores decisiones con la información que recibe:** la mejora viene de cómo muere. Ya no hay muertes evitables: en las 98 partidas que acaban en choque, la serpiente estaba atrapada, con las 4 acciones mortales (it11: 64 atrapadas y 36 evitables). Muere más larga: 24,5 y 25,5 casillas de media (it11: 20,7 y 22,5). La política sigue sin colapsar (entropía media 0,81 y 0,79; 50 recorridos distintos en 50 partidas).
+  - **Primeras muertes por hambre:** 2 partidas de la semilla 1 acaban truncadas por hambre (2 % en la tabla). Es poco, pero es la primera vez que aparece.
+- **Decisión.** Se mantiene el cambio (sin historial de acciones) dada la clara mejoría: 22,48 manzanas frente a 16,43, con intervalos que no se solapan.
+
+### it13_ · (nombre)
 
 - **Hipótesis.** _Qué limita al agente, apoyado en los datos de la iteración anterior._
 - **Cambio (una sola variable).**
