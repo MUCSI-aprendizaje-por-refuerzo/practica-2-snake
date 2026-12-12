@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Informe Snake REINFORCE</title>
+<style>
+  @page { size: A4; margin: 1.5cm 1.7cm 1.5cm 1.7cm; }
+  :root { --ink: #1d1d1f; --muted: #555; --rule: #c9c9c9; --accent: #1f4e9c; --bg: #ffffff; }
+  html { background: var(--bg); }
+  body { font-family: "Calibri", "Segoe UI", "Helvetica Neue", Arial, sans-serif; font-size: 10.2pt;
+         line-height: 1.32; color: var(--ink); background: var(--bg); margin: 0; }
+  h1 { font-size: 16pt; margin: 0 0 2pt 0; color: var(--accent); }
+  .sub { color: var(--muted); font-size: 9.5pt; margin-bottom: 8pt; border-bottom: 1px solid var(--rule); padding-bottom: 5pt; }
+  h2 { font-size: 11.6pt; color: var(--accent); margin: 10pt 0 3pt 0; }
+  h3 { font-size: 10.4pt; margin: 6pt 0 2pt 0; }
+  p { margin: 0 0 5pt 0; text-align: justify; }
+  ul { margin: 0 0 5pt 0; padding-left: 15pt; }
+  li { margin-bottom: 2pt; text-align: justify; }
+  code { font-family: "Consolas", "Cascadia Mono", monospace; font-size: 8.8pt; background: #f2f3f5; padding: 0 2px; border-radius: 2px; }
+  table { border-collapse: collapse; width: 100%; font-size: 8.6pt; margin: 3pt 0 6pt 0; }
+  th, td { border-bottom: 1px solid var(--rule); padding: 2pt 4pt; text-align: left; vertical-align: top; }
+  th { background: #eef2f8; font-weight: 600; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  tr.no td { color: #8a8a8a; }
+  figure { margin: 4pt 0 6pt 0; text-align: center; break-inside: avoid; }
+  figure img { width: 100%; }
+  figcaption { font-size: 8.6pt; color: var(--muted); text-align: left; margin-top: 2pt; }
+  .ok { color: #1e7a3c; font-weight: 600; }
+  .ko { color: #b03a2e; font-weight: 600; }
+  .mid { color: #a86b00; font-weight: 600; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12pt; }
+  .keep { break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<h1>Mejorar un agente REINFORCE en el Snake</h1>
+<div class="sub">Aprendizaje por refuerzo (520292) · Máster en IA, Universidad de Deusto · Actividad 2<br>
+Dylan Cantillo Arrieta (dylan.cantillo@opendeusto.es) · Héctor Emilio González González (hectoremilio.g@opendeusto.es)<br>
+Jon González Martínez (jon.g.m@opendeusto.es) · Juan Camilo Bolaños Aldana (juancamilo.bolanos@opendeusto.es)</div>
+
+<h2>1. Objetivo y método</h2>
+<p>El objetivo es que un agente REINFORCE implementado desde cero (PyTorch + Gymnasium) coma el mayor número de manzanas por partida en <code>DeustoSnake-v0</code> (tablero 12 × 12, 4 acciones absolutas), diseñando la observación (TODO 6) y la recompensa (TODO 7). La métrica es siempre <b>manzanas por partida con la política greedy</b>, porque el retorno cambia con cada diseño de recompensa y no se puede comparar entre iteraciones.</p>
+<ul>
+  <li><b>Una variable por iteración</b>, con hipótesis, cambio y predicción escritos en <code>DIARIO.md</code> antes de lanzar, y un commit por iteración con sus logs.</li>
+  <li><b>Explorar barato:</b> 2 semillas y 100 000 pasos. Se comparan las 3 últimas evaluaciones de cada semilla (50k, 75k y 100k pasos, 20 partidas cada una) con IC 95 % por bootstrap (<code>diario.py</code>).</li>
+  <li><b>Confirmar caro:</b> la configuración final, con y sin baseline, y las referencias A2C y PPO de Stable-Baselines3 sobre el mismo diseño, con 5 semillas y 200 000 pasos.</li>
+  <li><b>Diagnóstico</b> de cada iteración: causas de fin (pared, cuerpo, hambre), <code>--watch</code> y un análisis de 50 partidas greedy por semilla: pasos que acercan a la manzana frente a elegir al azar entre acciones seguras, muertes <i>evitables</i> (quedaba una acción segura) frente a <i>atrapadas</i> (las 4 acciones mortales), entropía de la política y longitud al morir.</li>
+</ul>
+
+<h2>2. Implementación de REINFORCE</h2>
+<p>La política es una MLP de 2 capas ocultas de 64 unidades con tanh que devuelve logits para una distribución categórica. Cada actualización usa un lote de <b>8 partidas completas</b> y el retorno <i>reward-to-go</i> G<sub>t</sub> con γ = 0,99. Decisiones principales:</p>
+<ul>
+  <li><b>Normalización de los retornos del lote</b> (media 0, desviación 1). Con recompensas de escalas muy distintas (+5 manzana, −5 choque, premios de 0,01) mantiene el tamaño del gradiente estable entre diseños y hace de baseline barato.</li>
+  <li><b>Lote de 8 partidas:</b> REINFORCE tiene mucha varianza; promediar varias partidas por paso de Adam la reduce sin necesidad de un crítico.</li>
+  <li><b>Baseline (TODO 5, <code>--baseline</code>):</b> red de valor con la misma arquitectura, entrenada por MSE contra G<sub>t</sub> con su propio Adam (lr 10<sup>−3</sup>). La ventaja Â<sub>t</sub> = G<sub>t</sub> − v̂(S<sub>t</sub>) usa v̂ sin gradiente (<code>detach</code>), de modo que la pérdida del actor no entrena al crítico; después se normaliza la ventaja.</li>
+  <li><b>Bonus de entropía (<code>--entropy</code>, añadido en it11):</b> la pérdida del actor pasa a ser −mean(log π · Â) − β·H(π). Con β = 0 se reproduce exactamente el algoritmo original.</li>
+</ul>
+<p>El código pasa todas las autocomprobaciones (<code>--check</code>, TODO 1–7) y aprende en CartPole-v1: con 50 000 pasos y 2 semillas, el retorno greedy pasa de 9 y 37 a 377 y 447 (máximo 500).</p>
+
+<h2>3. Diseño final</h2>
+<div class="two">
+<div>
+<h3>Observación (17 valores)</h3>
+<ul>
+  <li>Posición de la cabeza (x, y), distancia a la manzana (Δx, Δy) y longitud, normalizadas (los 5 primeros valores de la observación original).</li>
+  <li>4 indicadores de <b>pared</b> por acción: 1 si esa acción saca la cabeza del tablero (it03).</li>
+  <li>4 indicadores de <b>dirección de la manzana</b>: 1 si está a la izquierda, derecha, abajo o arriba (it07).</li>
+  <li>4 indicadores de <b>cuerpo</b> por acción: 1 si esa acción lleva a una casilla del cuerpo, cuello incluido y cola excluida (it08).</li>
+  <li>Sin el historial de las 30 últimas acciones (quitado en it12).</li>
+</ul>
+<p>Son rasgos calculados que describen el estado a un paso de distancia; ninguno recomienda una acción ni sale de una búsqueda.</p>
+</div>
+<div>
+<h3>Recompensa</h3>
+<ul>
+  <li><b>+5</b> por comer (it04) y <b>−5</b> por chocar contra la pared o el cuerpo (it10).</li>
+  <li><b>+0,1 por batir el récord de cercanía</b> a la manzana actual (it01). Volver a una distancia ya visitada no da nada, así que ir y volver no se puede explotar (efecto cobra) y el premio por manzana tiene tope.</li>
+  <li><b>Premio por seguir vivo</b> que decrece con el hambre (it02): (máx − hambre) / ((máx + 1)·máx / 2), con máx = 144. Un ciclo completo sin comer suma exactamente 1, así que dar vueltas nunca compensa una manzana.</li>
+  <li>La truncación por hambre no se castiga.</li>
+</ul>
+<p>Hiperparámetros finales: <code>--baseline --entropy 0.15 --lr 2e-3</code>; el resto por defecto.</p>
+</div>
+</div>
+
+<h2>4. Proceso: la cadena de iteraciones</h2>
+<figure>
+  <img src="fig_iteraciones.png" alt="Manzanas por partida y causas de fin de it00 a it13">
+  <figcaption><b>Figura 1.</b> Manzanas por partida (media de 2 semillas, IC 95 % por bootstrap) y causas de fin en las 3 últimas evaluaciones de cada iteración. Color: tipo de cambio. Rayado: iteración descartada.</figcaption>
+</figure>
+
+<table>
+  <tr><th>It.</th><th>Cambio (una variable)</th><th class="n">Manzanas</th><th>Predicción</th><th>Decisión y por qué</th></tr>
+  <tr><td>00</td><td>Punto de partida: observación y recompensa originales</td><td class="n">0,16</td><td>—</td><td>Base. 100 % de muertes contra la pared.</td></tr>
+  <tr><td>01</td><td>R: premio por batir el récord de cercanía</td><td class="n">0,30</td><td class="ok">Se cumple</td><td>Se queda: mejora en las dos semillas.</td></tr>
+  <tr><td>02</td><td>R: premio por seguir vivo</td><td class="n">0,20</td><td class="ko">Falla</td><td>Se queda: el objetivo era sobrevivir y las partidas se alargan. Sigue 100 % pared → it03.</td></tr>
+  <tr><td>03</td><td>O: 4 indicadores de pared</td><td class="n">0,27</td><td class="ko">Falla</td><td>Se queda: esquiva más la pared (50 % y 83 % frente a 23 % y 54 %), aunque acabe chocando.</td></tr>
+  <tr><td>04</td><td>R: comer +5 en lugar de +1</td><td class="n">0,38</td><td class="ok">Se cumple</td><td>Se queda. Pero solo el 50 % de los pasos acercan a la manzana: igual que al azar.</td></tr>
+  <tr class="no"><td>05</td><td>A: baseline (red de valor)</td><td class="n">0,19</td><td class="ko">Falla</td><td>Se descarta: una semilla colapsa. Se vuelve a probar en it09.</td></tr>
+  <tr class="no"><td>06</td><td>O: quitar el historial de 30 acciones</td><td class="n">0,20</td><td class="ko">Falla</td><td>Se descarta: la política colapsa a un recorrido fijo hasta una esquina. Se vuelve a probar en it12.</td></tr>
+  <tr><td>07</td><td>O: 4 indicadores de dirección de la manzana</td><td class="n">1,21</td><td class="ok">Se cumple</td><td>Se queda: una semilla va a por la manzana (77 % de pasos), y ahora muere contra el cuerpo → it08.</td></tr>
+  <tr><td>08</td><td>O: 4 indicadores de cuerpo</td><td class="n">5,97</td><td class="mid">En parte</td><td>Se queda: aprenden las 2 semillas y las partidas pasan de 11–41 a 66–75 pasos.</td></tr>
+  <tr><td>09</td><td>A: baseline, ahora con el diseño de it08</td><td class="n">9,20</td><td class="ok">Se cumple</td><td>Se queda. 91 de 100 muertes son evitables: ve el peligro y va → it10.</td></tr>
+  <tr><td>10</td><td>R: chocar −5 en lugar de −1</td><td class="n">9,55</td><td class="mid">En parte</td><td>Se queda (semillas más igualadas), pero siguen 92 muertes evitables → it11.</td></tr>
+  <tr><td>11</td><td>A: bonus de entropía 0,15</td><td class="n">16,43</td><td class="ok">Se cumple</td><td>Se queda: las muertes evitables bajan de 92 a 36; el resto, atrapada.</td></tr>
+  <tr><td>12</td><td>O: quitar el historial (de nuevo)</td><td class="n">22,48</td><td class="ok">Se cumple</td><td>Se queda: 0 muertes evitables, todas atrapada.</td></tr>
+  <tr><td>13</td><td>A: learning rate 2·10<sup>−3</sup></td><td class="n">23,78</td><td class="ok">Se cumple</td><td>Se queda: la curva deja de oscilar.</td></tr>
+</table>
+
+<p>La cadena tiene tres fases, y en cada una las iteraciones fallidas señalaron la siguiente:</p>
+<ul>
+  <li><b>Fase 1 (it00–it06): atascado en la pared.</b> Tres cambios de recompensa no movieron el 100 % de muertes contra la pared, y it03 mostró por qué: el agente ya tenía el indicador de pared encendido en el 100 % de sus muertes, pero no se dirigía a la manzana (50 % de pasos que acercan, igual que al azar). La señal de la manzana eran dos valores de ±0,08, tapados por 30 entradas de historial. El baseline (it05) y quitar el historial (it06) fallaron en este punto: con un retorno que dependía de información que el agente no veía, la red de valor no podía predecirlo, y sin historial la política colapsaba a un recorrido fijo.</li>
+  <li><b>Fase 2 (it07–it08): la observación desbloquea el aprendizaje.</b> Dar la posición de la manzana con indicadores binarios (it07) hizo que el agente fuera a por ella, y entonces el cuello de botella pasó a ser el cuerpo (42 de 50 muertes en la semilla que aprendía). Los indicadores de cuerpo (it08) llevaron a 5,97 manzanas, con las 2 semillas aprendiendo.</li>
+  <li><b>Fase 3 (it09–it13): el algoritmo.</b> Con una observación que explica el retorno, el baseline descartado en it05 pasó a funcionar (it09). El diagnóstico de muertes mostró que el agente moría con alternativas seguras (91 de 100 en it09). Subir el castigo (it10) apenas cambió eso, pero la entropía (it11) sí: la política dejó de fijarse demasiado pronto en una acción y empezó a respetar los indicadores (de 92 a 36 muertes evitables). Con la exploración resuelta, quitar el historial, que había fallado en it06, ahora funcionó (it12: 0 muertes evitables).</li>
+</ul>
+<p>Las predicciones de it09, it11, it12 e it13 se apoyaron en pruebas exploratorias hechas fuera de <code>logs/lab_3_3</code>; cada ficha lo declara.</p>
+
+<h2>5. Diagnóstico: cómo se movió el cuello de botella</h2>
+<p>Las causas de fin solas no bastaban: en it00–it06 decían "100 % pared" incluso cuando el problema era otro. Lo que guio las decisiones fueron cuatro medidas sobre 50 partidas greedy por semilla:</p>
+<ul>
+  <li><b>¿Se dirige a la manzana?</b> Porcentaje de pasos que acercan a la manzana frente al de elegir al azar entre acciones seguras: 50 % frente a 50 % en it04, 77 % en la semilla buena de it07 y 93–99 % desde it09. Mostró que +5 por manzana (it04) no bastaba si el agente no sabía dónde estaba la manzana.</li>
+  <li><b>¿Usa la información que tiene?</b> En it03, el indicador de pared de la acción elegida valía 1 en el 100 % de las muertes. Desde it08, se separaron las muertes <i>evitables</i> de las <i>atrapadas</i>: evitables 98 → 91 → 92 → 36 → 0 de 100 entre it08 e it12. Esta medida señaló la entropía como la palanca, no la recompensa.</li>
+  <li><b>¿Colapsa la política?</b> Con <code>--watch</code> y el recuento de recorridos distintos: en it06 y en una semilla de it07, el mismo recorrido hasta una esquina con probabilidad 0,92–0,96. Desde it11, 50 recorridos distintos en 50 partidas y entropía media de 0,8.</li>
+  <li><b>¿Cómo muere al final?</b> En it13, las 100 muertes analizadas son por quedar atrapada (las 4 acciones mortales), con la serpiente midiendo unas 26 casillas.</li>
+</ul>
+
+<h2>6. Confirmación final (5 semillas, 200 000 pasos)</h2>
+<table>
+  <tr><th>Configuración</th><th class="n">Manzanas</th><th class="n">IC 95 %</th><th class="n">IQM</th><th class="n">A 100k pasos</th><th class="n">Pared</th><th class="n">Cuerpo</th><th class="n">Hambre</th></tr>
+  <tr><td>REINFORCE + baseline</td><td class="n">21,36</td><td class="n">[20,66, 22,07]</td><td class="n">21,38</td><td class="n">23,16</td><td class="n">16 %</td><td class="n">80 %</td><td class="n">5 %</td></tr>
+  <tr><td>REINFORCE sin baseline</td><td class="n">21,51</td><td class="n">[20,45, 22,58]</td><td class="n">21,39</td><td class="n">21,25</td><td class="n">20 %</td><td class="n">80 %</td><td class="n">0 %</td></tr>
+  <tr><td>PPO (SB3)</td><td class="n">22,66</td><td class="n">[21,98, 23,17]</td><td class="n">22,81</td><td class="n">22,82</td><td class="n">11 %</td><td class="n">89 %</td><td class="n">0 %</td></tr>
+  <tr><td>A2C (SB3)</td><td class="n">19,53</td><td class="n">[18,43, 20,97]</td><td class="n">19,06</td><td class="n">14,48</td><td class="n">7 %</td><td class="n">93 %</td><td class="n">0 %</td></tr>
+</table>
+<figure>
+  <img src="fig_final.png" alt="Curvas de aprendizaje de la confirmación final">
+  <figcaption><b>Figura 2.</b> Manzanas por partida durante el entrenamiento (media de 5 semillas, banda: IC 95 %). La línea discontinua marca el presupuesto de las iteraciones.</figcaption>
+</figure>
+<ul>
+  <li><b>Reproducibilidad.</b> Las semillas 0 y 1 de REINFORCE + baseline dan a los 100k pasos 23,77 y 23,80 manzanas, exactamente lo mismo que it13.</li>
+  <li><b>Baseline.</b> Acelera el aprendizaje (+1,9 manzanas a los 100k pasos), pero a 200k no hay diferencia (21,36 frente a 21,51, con intervalos solapados). Con baseline, 4 de 5 semillas alcanzan su máximo entre los 75k y los 100k pasos y luego bajan. El learning rate de 2·10<sup>−3</sup> se eligió con 100k pasos y es probablemente demasiado alto para entrenar el doble: el criterio de selección (las 3 últimas evaluaciones a 100k) premia aprender rápido, no ser estable después.</li>
+  <li><b>Frente a las referencias.</b> PPO es el mejor y el más estable entre semillas (22,66). Su recorte de la actualización probablemente evita la degradación que sufre nuestro REINFORCE con un paso grande. A los 100k pasos, REINFORCE + baseline estaba a su altura (23,16 frente a 22,82). A2C aprende más despacio (14,48 a los 100k), pero es el único que sigue subiendo al final.</li>
+</ul>
+
+<h2>7. Límites del diseño y siguientes pasos</h2>
+<ul>
+  <li><b>La observación solo ve a un paso.</b> Los tres algoritmos se quedan entre 19 y 23 manzanas, con un 80–93 % de muertes contra el cuerpo. En it13 todas eran por quedar atrapada: los indicadores dicen si el siguiente paso es mortal, pero no si lleva a un hueco cerrado. Es un límite de la información disponible, no del algoritmo, y por eso PPO tampoco lo supera. En una prueba exploratoria fuera del diario, añadir el número de casillas libres en línea recta en cada dirección bajó a unas 20 manzanas a los 100k pasos, pero evitó la degradación a 200k (22,96, con 5 semillas); las muertes contra el cuerpo siguieron en torno al 85 %.</li>
+  <li><b>Presupuesto y semillas.</b> Con 2 semillas, los intervalos de las iteraciones son poco fiables: it05 se descartó en parte por el colapso de una sola semilla. Elegir la configuración a 100k pasos favorece hiperparámetros agresivos; con más tiempo, convendría bajar el learning rate a lo largo del entrenamiento.</li>
+  <li><b>Recompensa.</b> Ningún cambio de recompensa produjo un salto por sí solo; los saltos vinieron de la observación (it07, it08) y de la exploración (it11). En pruebas exploratorias fuera del diario, castigar distinto la pared y el cuerpo (−5 y −10) llevó al agente a preferir morir contra la pared, un efecto cobra que confirma que la recompensa ya no era el cuello de botella.</li>
+</ul>
+
+</body>
+</html>
