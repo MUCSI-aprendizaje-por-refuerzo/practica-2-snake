@@ -97,6 +97,9 @@ class SnakeReward(gym.Wrapper):
     APPROACH_BONUS = 0.1
     # it04: comer vale APPLE_REWARD en lugar del +1 de "sparse" (se suma la diferencia).
     APPLE_REWARD = 5.0
+    # it10: chocar (pared o cuerpo) vale CRASH_PENALTY en lugar del −1 de "sparse" (se suma la
+    # diferencia). La truncación por hambre y la victoria no cambian.
+    CRASH_PENALTY = -5.0
 
     def _distance(self) -> int:
         u = self.env.unwrapped
@@ -111,6 +114,8 @@ class SnakeReward(gym.Wrapper):
         score_before = self.env.unwrapped.score
         obs, reward, terminated, truncated, info = self.env.step(action)
         if terminated or truncated:
+            if terminated and info.get("fin") in ("pared", "cuerpo"):   # it10: −5 en lugar de −1
+                reward += self.CRASH_PENALTY + 1.0
             return obs, reward, terminated, truncated, info
         distance = self._distance()
         if self.env.unwrapped.score > score_before:      # comió: manzana nueva, récord nuevo

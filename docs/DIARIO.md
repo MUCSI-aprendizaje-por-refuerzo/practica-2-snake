@@ -25,6 +25,7 @@ Salida de `uv run python scripts/diario.py logs/lab_3_3`. Se pega completa tras 
 | it07_apple_direction | REINFORCE | custom | custom | 2 | 100.046 | 1,21 | [0,20, 2,22] | 1,21 | 77 % | 23 % | 0 % | código de la observación |
 | it08_body_danger | REINFORCE | custom | custom | 2 | 100.015 | 5,97 | [3,85, 8,10] | 5,97 | 22 % | 78 % | 0 % | código de la observación |
 | it09_baseline | REINFORCE + baseline | custom | custom | 2 | 100.286 | 9,20 | [7,42, 10,98] | 9,20 | 5 % | 95 % | 0 % | baseline |
+| it10_crash_penalty | REINFORCE + baseline | custom | custom | 2 | 100.047 | 9,55 | [9,43, 9,67] | 9,55 | 6 % | 94 % | 0 % | código de la recompensa |
 
 Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y Hambre: cómo acabaron esas partidas.
 
@@ -150,7 +151,7 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
   - **Más pasos hasta morir:** sí. Con la política greedy, 50 partidas, las partidas duran 66,1 pasos en la semilla 0 (it07: 10,9) y 74,6 en la semilla 1 (it07: 40,6).
   - **Más manzanas:** sí. 5,36 y 8,24 manzanas por partida (it07: 0,24 y 2,90). El 81 % y el 93 % de los pasos acercan a la manzana (al azar entre acciones seguras: 51 % y 52 %), y con la manzana al lado se la come el 85 % y el 92 % de las veces.
   - **Cómo muere:** casi todas las muertes son evitables. En 98 de las 100 partidas, al morir quedaba al menos una acción segura y el indicador de la acción elegida valía 1 (el agente ve el peligro y aun así va); solo 2 partidas acaban atrapadas, con las 4 acciones mortales. La serpiente mide de media entre 8 y 11 casillas al morir.
-- **Decisión.**
+- **Decisión.** La hipótesis se cumple, por lo que se mantiene el cambio: los indicadores de cuerpo.
 
 ### it09_baseline · red de valor como baseline, con el diseño de it08
 
@@ -162,9 +163,26 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
   uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --baseline --seeds 0,1 --steps 100000 --tag it09_baseline
   ```
 - **Resultado.** 9,20 manzanas, IC 95 % [7,42, 10,98], contra 5,97 [3,85, 8,10] de it08, así que la predicción se cumple; los intervalos apenas se solapan (entre 7,42 y 8,10). Los números coinciden exactamente con los de la prueba exploratoria: mismo código, mismas semillas. Mejoran las dos semillas. Última evaluación: 8,95 manzanas en la semilla 0 (it08: 5,75) y 12,00 en la semilla 1 (it08: 8,15). Además aprende más rápido: a los 25 000 pasos la semilla 1 ya come 9,90 manzanas (it08: 4,45). Casi todas las muertes son contra el cuerpo (95 %; pared 5 %). Diagnóstico con 50 partidas por semilla y la política greedy: 8,44 y 13,28 manzanas por partida (it08: 5,36 y 8,24), en partidas de 70,1 y 109,6 pasos (it08: 66,1 y 74,6). El 96 % y el 98 % de los pasos acercan a la manzana (al azar entre acciones seguras: 54 % y 52 %), y con la manzana al lado se la come el 97 % y el 99 % de las veces. Las muertes siguen siendo casi todas evitables (91 de 100: quedaba una acción segura y el indicador de la elegida valía 1), aunque las partidas en que queda atrapada, con las 4 acciones mortales, suben de 2 a 9. La serpiente mide de media 11,4 y 16,3 casillas al morir (it08: 8,4 y 11,2).
-- **Decisión.**
+- **Decisión.** El cambio supone una mejora objetiva, así que se mantiene: se entrena con `--baseline`.
 
-### it10_ · (nombre)
+### it10_crash_penalty · más castigo por chocar
+
+- **Hipótesis.** En it09 el agente muere al ir a por la manzana en lugar de priorizar sobrevivir. En 91 de 100 muertes sabía que la acción era mortal (el indicador valía 1) y tenía una alternativa segura: no le falta información, le falta motivo. Chocar cuesta −1, la quinta parte de lo que vale una manzana (+5), así que arriesgarse por la manzana sale a cuenta.
+- **Cambio (una sola variable: TODO 7).** Se sube el castigo por chocar de −1 a −5.
+  - Detalles de implementación: el −5 se aplica al chocar contra la pared o contra el cuerpo. La truncación por hambre no tiene castigo, como antes. Comer (+5), el premio por batir el récord de cercanía (it01) y el premio por seguir vivo (it02) no cambian. La observación de it08 tampoco cambia, y se entrena con `--baseline` como en it09.
+- **Predicción (escrita antes de lanzar).** Tardará más en morir y, por tanto, comerá más manzanas.
+- **Comando.**
+  ```bash
+  uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --baseline --seeds 0,1 --steps 100000 --tag it10_crash_penalty
+  ```
+- **Resultado.** 9,55 manzanas, IC 95 % [9,43, 9,67], contra 9,20 [7,42, 10,98] de it09: la media apenas sube y el intervalo de it10 queda dentro del de it09, pero las dos semillas quedan mucho más igualadas. La predicción se cumple solo en la semilla 0. Con la política greedy, 50 partidas por semilla:
+  - **Semilla 0:** tarda más en morir (103,8 pasos por partida; it09: 70,1) y come más (12,60 manzanas; it09: 8,44). En la última evaluación come 13,35 (it09: 8,95) y la curva seguía subiendo al acabar.
+  - **Semilla 1:** casi igual que en it09: 108,0 pasos (it09: 109,6) y 12,52 manzanas (it09: 13,28). En la última evaluación come 10,65 (it09: 12,00).
+  - **Cómo muere:** el castigo mayor no cambia el tipo de muerte. Sigue muriendo sobre todo contra el cuerpo (94 %; pared 6 %), y 92 de las 100 muertes siguen siendo evitables (quedaba una acción segura y el indicador de la elegida valía 1); 8 partidas acaban atrapadas (it09: 9). No aparecen muertes por hambre (0 %), así que el castigo no ha provocado que dé vueltas sin comer. La serpiente mide de media 15,6 y 15,5 casillas al morir (it09: 11,4 y 16,3).
+  - Sigue yendo directa a la manzana: el 99 % y el 95 % de los pasos le acercan (al azar entre acciones seguras: 53 % y 52 %).
+- **Decisión.** La mejora es más pequeña de lo esperado, seguramente limitada por los 100 000 pasos de entrenamiento. Se mantiene el cambio: el castigo por chocar de −5.
+
+### it11_ · (nombre)
 
 - **Hipótesis.** _Qué limita al agente, apoyado en los datos de la iteración anterior._
 - **Cambio (una sola variable).**
