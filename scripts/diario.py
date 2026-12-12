@@ -35,6 +35,7 @@ FIELDS = {
     "obs_code": "código de la observación", "reward_code": "código de la recompensa",
     "steps": "pasos", "lr": "lr", "lr_value": "lr del crítico", "gamma": "γ",
     "batch_episodes": "partidas por lote", "hidden": "neuronas", "normalize": "normalización",
+    "entropy": "entropía",
     "grid": "tablero",
 }
 ENDS = ("pared", "cuerpo", "hambre", "victoria")

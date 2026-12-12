@@ -26,6 +26,7 @@ Salida de `uv run python scripts/diario.py logs/lab_3_3`. Se pega completa tras 
 | it08_body_danger | REINFORCE | custom | custom | 2 | 100.015 | 5,97 | [3,85, 8,10] | 5,97 | 22 % | 78 % | 0 % | código de la observación |
 | it09_baseline | REINFORCE + baseline | custom | custom | 2 | 100.286 | 9,20 | [7,42, 10,98] | 9,20 | 5 % | 95 % | 0 % | baseline |
 | it10_crash_penalty | REINFORCE + baseline | custom | custom | 2 | 100.047 | 9,55 | [9,43, 9,67] | 9,55 | 6 % | 94 % | 0 % | código de la recompensa |
+| it11_entropy | REINFORCE + baseline | custom | custom | 2 | 100.300 | 16,43 | [15,35, 17,52] | 16,43 | 8 % | 92 % | 0 % | entropía |
 
 Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y Hambre: cómo acabaron esas partidas.
 
@@ -182,7 +183,23 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
   - Sigue yendo directa a la manzana: el 99 % y el 95 % de los pasos le acercan (al azar entre acciones seguras: 53 % y 52 %).
 - **Decisión.** La mejora es más pequeña de lo esperado, seguramente limitada por los 100 000 pasos de entrenamiento. Se mantiene el cambio: el castigo por chocar de −5.
 
-### it11_ · (nombre)
+### it11_entropy · bonus de entropía
+
+- **Hipótesis.** REINFORCE se vuelve determinista demasiado pronto y deja de explorar. Ya pasó varias veces: en it06 y en la semilla 0 de it07 la política colapsó a un recorrido fijo hasta una esquina (probabilidad media 0,92–0,96 en la acción elegida) y no se recuperó, y en it10 la serpiente sigue eligiendo acciones marcadas como mortales en 92 de 100 muertes. Si se premia que la política mantenga incertidumbre mientras aprende, seguirá probando acciones y aprenderá más deprisa a usar los indicadores.
+- **Cambio (una sola variable: TODO 4, bandera nueva `--entropy`).** Se añade un bonus de entropía a la pérdida del actor con coeficiente 0,15.
+  - Detalles de implementación: la pérdida del actor pasa a ser `loss_pi − 0,15 · H(π)`, con H(π) la entropía media de la política en los estados del lote. `policy_loss` recibe la política y el coeficiente, y `--entropy` vale 0 por defecto, así que las iteraciones anteriores no cambian (comprobado: sin la bandera se reproduce it10 exactamente). Para que `diario.py` detecte el cambio, se añade «entropía» a su lista de campos. El valor 0,15 se eligió tras pruebas exploratorias fuera del diario y de `logs/lab_3_3`. La observación de it08, la recompensa de it10 y `--baseline` no cambian.
+- **Predicción (escrita antes de lanzar).** El agente evitará colapsar en unas pocas acciones y no se quedará pronto con acciones que al principio parecen dar recompensa pero no son las mejores en ese estado, porque seguirá probando las alternativas. Hará falta una señal más clara y repetida para que una acción se vuelva casi segura; como la evaluación elige la acción más probable, eso no le impide jugar bien. Por eso las manzanas subirán respecto a it10 (9,55), las dos semillas aprenderán sin quedarse atascadas en un recorrido fijo, y la mayoría de muertes seguirán siendo contra el cuerpo, porque la entropía no da información nueva. Nota: predicción informada por una prueba exploratoria fuera del diario, que dio 16,43 manzanas.
+- **Comando.**
+  ```bash
+  uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --baseline --entropy 0.15 --seeds 0,1 --steps 100000 --tag it11_entropy
+  ```
+- **Resultado.** 16,43 manzanas, IC 95 % [15,35, 17,52], contra 9,55 [9,43, 9,67] de it10: los intervalos no se solapan. Coincide exactamente con la prueba exploratoria. La predicción se cumple en todas sus partes:
+  - **Más manzanas y aprende más deprisa:** a los 25 000 pasos ya come 10,05 y 11,00 manzanas (it10: 1,25 y 0,75). Última evaluación: 17,30 y 19,25 (it10: 13,35 y 10,65). Con la política greedy, 50 partidas por semilla: 17,68 y 19,50 manzanas por partida (it10: 12,60 y 12,52), en partidas de 155,6 y 198,3 pasos (it10: 103,8 y 108,0).
+  - **No colapsa:** las dos semillas aprenden, y la política está menos decidida que en it10: entropía media 0,73 y 0,75 en los estados de las partidas greedy (it10: 0,35 y 0,46), y probabilidad media de la acción elegida 0,68 y 0,67 (it10: 0,86 y 0,81). Ninguna repite un recorrido fijo: 50 recorridos distintos en 50 partidas.
+  - **Muertes:** siguen siendo casi todas contra el cuerpo (92 %; pared 8 %), pero cambia cómo muere. En it10, 92 de 100 muertes eran evitables (quedaba una acción segura y el indicador de la elegida valía 1); ahora solo 36 de 100. Las otras 64 son partidas en que la serpiente queda atrapada, con las 4 acciones mortales (it10: 8). Ahora respeta los indicadores y muere sobre todo porque se encierra, algo que los indicadores de un solo paso no pueden ver. La serpiente mide de media 20,7 y 22,5 casillas al morir (it10: 15,6 y 15,5).
+- **Decisión.** Se queda el bonus de entropía (`--entropy 0.15`) por la clara mejora: 16,43 manzanas frente a 9,55, con intervalos que no se solapan.
+
+### it12_ · (nombre)
 
 - **Hipótesis.** _Qué limita al agente, apoyado en los datos de la iteración anterior._
 - **Cambio (una sola variable).**

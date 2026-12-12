@@ -194,7 +194,8 @@ class ValueNet(nn.Module):
 
 # =========================================================================== TODO 4 y 5
 def policy_loss(episodes: list[dict], gamma: float, value_net: ValueNet | None = None,
-                normalize: bool = True) -> tuple[torch.Tensor, torch.Tensor | None]:
+                normalize: bool = True, policy: PolicyNet | None = None,
+                entropy_coef: float = 0.0) -> tuple[torch.Tensor, torch.Tensor | None]:
     """Pérdida sustituta de REINFORCE para un lote de episodios.
 
     Devuelve (loss_pi, loss_v):
@@ -230,6 +231,12 @@ def policy_loss(episodes: list[dict], gamma: float, value_net: ValueNet | None =
         advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
     loss_pi = -(all_log_probs * advantages).mean()
+
+    # it11: bonus de entropía. Restar entropy_coef · H(π) a la pérdida del actor premia que la
+    # política no se vuelva determinista demasiado pronto (en it06 e it07 colapsaba a un recorrido fijo).
+    if entropy_coef > 0 and policy is not None:
+        all_obs_pi = torch.cat([ep["obs"] for ep in episodes])
+        loss_pi = loss_pi - entropy_coef * policy.distribution(all_obs_pi).entropy().mean()
     return loss_pi, loss_v
 
 
@@ -327,7 +334,8 @@ def train(args, seed: int) -> None:
             writer.add_scalar("rollout/ep_return", ep["return"], steps)
             writer.add_scalar("rollout/ep_score", ep.get("score", 0), steps)
 
-        loss_pi, loss_v = policy_loss(batch, args.gamma, value_net, args.normalize)
+        loss_pi, loss_v = policy_loss(batch, args.gamma, value_net, args.normalize,
+                                      policy=policy, entropy_coef=args.entropy)
         opt.zero_grad()
         loss_pi.backward()
         opt.step()
@@ -464,6 +472,8 @@ def main():
     p.add_argument("--hidden", type=int, default=64)
     p.add_argument("--batch-episodes", type=int, default=8, help="partidas por actualización")
     p.add_argument("--no-normalize", dest="normalize", action="store_false")
+    p.add_argument("--entropy", type=float, default=0.0,
+                   help="coeficiente del bonus de entropía en la pérdida del actor (0 = sin bonus)")
     p.add_argument("--eval-every", type=int, default=25_000)
     p.add_argument("--eval-episodes", type=int, default=20)
     args = p.parse_args()
