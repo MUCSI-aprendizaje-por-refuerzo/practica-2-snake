@@ -18,6 +18,7 @@ Salida de `uv run python scripts/diario.py logs/lab_3_3`. Se pega completa tras 
 | it00_baseline | REINFORCE | custom | custom | 2 | 100.013 | 0,16 | [0,07, 0,25] | 0,16 | 100 % | 0 % | 0 % | punto de partida |
 | it01_apple_distance | REINFORCE | custom | custom | 2 | 100.031 | 0,30 | [0,20, 0,40] | 0,30 | 100 % | 0 % | 0 % | código de la recompensa |
 | it02_survival | REINFORCE | custom | custom | 2 | 100.022 | 0,20 | [0,03, 0,37] | 0,20 | 100 % | 0 % | 0 % | código de la recompensa |
+| it03_wall_danger | REINFORCE | custom | custom | 2 | 100.043 | 0,27 | [0,17, 0,37] | 0,27 | 100 % | 0 % | 0 % | código de la observación |
 
 Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y Hambre: cómo acabaron esas partidas.
 
@@ -46,7 +47,7 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
   uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --seeds 0,1 --steps 100000 --tag it01_apple_distance
   ```
 - **Resultado.** 0,30 manzanas, IC 95 % [0,20, 0,40], contra 0,16 [0,07, 0,25] del baseline. Todas las partidas siguen acabando contra la pared (100 %). Última evaluación: 0,20 manzanas en la semilla 0 (baseline 0,05) y 0,35 en la semilla 1 (baseline 0,30). Los dos intervalos se solapan entre 0,20 y 0,25.
-- **Decisión.**
+- **Decisión.** El cambio es una clara mejora y por eso se queda el premio por batir el récord de cercanía.
 
 ### it02_survival · premio por seguir vivo
 
@@ -59,9 +60,22 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
   uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --seeds 0,1 --steps 100000 --tag it02_survival
   ```
 - **Resultado.** 0,20 manzanas, IC 95 % [0,03, 0,37], contra 0,30 [0,20, 0,40] de it01. Todas las partidas siguen acabando contra la pared (100 %), así que la predicción no se cumple. Última evaluación: 0,00 manzanas en la semilla 0 y 0,55 en la semilla 1. En la semilla 1 el retorno de evaluación sube de −0,87 a 0,72 a lo largo del entrenamiento; en la semilla 0 se queda entre −0,81 y −0,56. Con `--watch` sobre la semilla 0, tres partidas con 0 manzanas y las tres acaban en pared.
-- **Decisión.** Dos iteraciones de recompensa (it01 e it02) no mueven el 100 % de muertes contra la pared, y la predicción de it02 no se cumple. La siguiente iteración es enseñarle que la pared es peligro.
+- **Decisión.** Se queda el premio por seguir vivo. El objetivo del cambio era la supervivencia, no comer más manzanas, y en conjunto los pasos hasta morir aumentan, aunque las manzanas bajen (0,30 → 0,20). Con la política greedy, 50 partidas por semilla, la partida media pasa de 8,1 a 8,4 pasos en la semilla 0 y de 24,1 a 32,9 en la semilla 1 respecto a it01; la subida viene sobre todo de la semilla 1. Dos iteraciones de recompensa (it01 e it02) no mueven el 100 % de muertes contra la pared, y la predicción de it02 no se cumple. La siguiente iteración es enseñarle que la pared es peligro.
 
-### it03_ · (nombre)
+### it03_wall_danger · indicadores de pared por acción
+
+- **Hipótesis.** La serpiente no es capaz de saber cuándo una acción la lleva a chocar contra la pared.
+- **Cambio (una sola variable: TODO 6).** Se añaden 4 observaciones nuevas que indican, para cada acción, si tomarla lleva a chocar contra la pared.
+  - Detalles de implementación: a la observación original (35 valores) se le añaden 4 indicadores, uno por acción absoluta (0 izquierda, 1 derecha, 2 abajo, 3 arriba). Cada uno vale 1 si esa acción saca la cabeza del tablero en el siguiente paso y 0 si no. Es un rasgo calculado: describe el estado y no recomienda acciones. Solo cubre la pared, no el cuerpo. La observación pasa de 35 a 39 valores. La recompensa de it02 no cambia.
+- **Predicción (escrita antes de lanzar).** El porcentaje de muertes contra la pared bajará.
+- **Comando.**
+  ```bash
+  uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --seeds 0,1 --steps 100000 --tag it03_wall_danger
+  ```
+- **Resultado.** 0,27 manzanas, IC 95 % [0,17, 0,37], contra 0,20 [0,03, 0,37] de it02. Todas las partidas siguen acabando contra la pared (100 %), así que la predicción no se cumple. Última evaluación: 0,30 manzanas en la semilla 0 y 0,40 en la semilla 1. Diagnóstico con 50 partidas por semilla y la política greedy: las partidas duran unos 26 pasos (semilla 0) y 29 (semilla 1), y en el 100 % de las muertes el indicador de pared de la acción elegida valía 1. La política elige esa acción con probabilidad media 0,89 (semilla 0) y 0,64 (semilla 1). El agente ve la pared y aun así choca: la información está en la observación, pero no ha aprendido a usarla del todo. Aun así, ahora a veces esquiva la pared, aunque la partida siga acabando contra ella: en esas 50 partidas, cuando seguir recto le haría chocar, gira y la evita el 50 % de las veces en la semilla 0 (it02: 23 %) y el 83 % en la semilla 1 (it02: 54 %). Esquiva más, pero tarde o temprano vuelve a chocar.
+- **Decisión.** Se queda el cambio de observación de it03 (los 4 indicadores de pared): aunque las partidas siguen acabando contra la pared, el agente la esquiva más a menudo que en it02.
+
+### it04_ · (nombre)
 
 - **Hipótesis.** _Qué limita al agente, apoyado en los datos de la iteración anterior._
 - **Cambio (una sola variable).**
