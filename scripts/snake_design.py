@@ -60,7 +60,9 @@ class SnakeReward(gym.Wrapper):
     más del diario. Si la cambiáis, comprobad que las manzanas suben, no solo el retorno.
     """
 
-    # TODO 7 (it01): premio por batir el récord de cercanía a la manzana.
+    # TODO 7 (it01 + it02): premio por batir el récord de cercanía (it01) y premio por
+    # seguir vivo, inverso del hambre (it02, al final de step).
+    # it01: premio por batir el récord de cercanía a la manzana.
     #   - Se guarda la menor distancia a la manzana de la manzana actual (self._best).
     #   - Si un paso la mejora, +APPROACH_BONUS y el récord baja a esa distancia.
     #   - Volver a una distancia ya visitada no da nada. Alejarse no se castiga.
@@ -89,6 +91,13 @@ class SnakeReward(gym.Wrapper):
         elif distance < self._best:                      # nuevo récord de cercanía
             reward += self.APPROACH_BONUS
             self._best = distance
+        # it02: premio por seguir vivo = inverso del hambre. El premio de un paso es
+        # (max_hunger − hambre) / (suma de 0 a max_hunger de (max_hunger − hambre)), con
+        # hambre = pasos sin comer. Vale lo máximo al comer (hambre 0) y baja linealmente
+        # hasta 0 al llegar al tope. Los premios de un ciclo sin comer suman exactamente 1.
+        # Al comer, el contador de hambre vuelve a 0 y empieza otro ciclo de hasta 1.
+        u = self.env.unwrapped
+        reward += (u.max_hunger - u.steps_since_apple) / ((u.max_hunger + 1) * (u.max_hunger / 2.0))
         return obs, reward, terminated, truncated, info
 
 
