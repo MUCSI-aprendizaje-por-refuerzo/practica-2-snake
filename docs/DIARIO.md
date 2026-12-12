@@ -24,6 +24,7 @@ Salida de `uv run python scripts/diario.py logs/lab_3_3`. Se pega completa tras 
 | it06_no_history | REINFORCE | custom | custom | 2 | 100.041 | 0,20 | [0,20, 0,20] | 0,20 | 100 % | 0 % | 0 % | baseline, código de la observación |
 | it07_apple_direction | REINFORCE | custom | custom | 2 | 100.046 | 1,21 | [0,20, 2,22] | 1,21 | 77 % | 23 % | 0 % | código de la observación |
 | it08_body_danger | REINFORCE | custom | custom | 2 | 100.015 | 5,97 | [3,85, 8,10] | 5,97 | 22 % | 78 % | 0 % | código de la observación |
+| it09_baseline | REINFORCE + baseline | custom | custom | 2 | 100.286 | 9,20 | [7,42, 10,98] | 9,20 | 5 % | 95 % | 0 % | baseline |
 
 Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y Hambre: cómo acabaron esas partidas.
 
@@ -151,7 +152,19 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
   - **Cómo muere:** casi todas las muertes son evitables. En 98 de las 100 partidas, al morir quedaba al menos una acción segura y el indicador de la acción elegida valía 1 (el agente ve el peligro y aun así va); solo 2 partidas acaban atrapadas, con las 4 acciones mortales. La serpiente mide de media entre 8 y 11 casillas al morir.
 - **Decisión.**
 
-### it09_ · (nombre)
+### it09_baseline · red de valor como baseline, con el diseño de it08
+
+- **Hipótesis.** En it05 el baseline empeoró, pero entonces el agente no veía ni la dirección de la manzana ni su cuerpo: su retorno dependía de cosas que no estaban en la observación, así que la red de valor no podía predecirlo y la ventaja era casi ruido. Con los indicadores de it07 e it08, el retorno depende de lo que el agente ve, la red de valor puede predecirlo y restarlo debería reducir la varianza del gradiente.
+- **Cambio (una sola variable: TODO 5, bandera `--baseline`).** Se activa la red de valor como baseline sobre el diseño de it08 (observación de 47 valores y recompensa de it04 sin cambios).
+- **Predicción.** Las manzanas por partida subirán respecto a it08. Nota: antes de esta iteración se hizo una prueba exploratoria con esta misma configuración, fuera del diario y de `logs/lab_3_3`, que dio 9,20 manzanas [7,42, 10,98]; esta predicción está informada por esa prueba.
+- **Comando.**
+  ```bash
+  uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --baseline --seeds 0,1 --steps 100000 --tag it09_baseline
+  ```
+- **Resultado.** 9,20 manzanas, IC 95 % [7,42, 10,98], contra 5,97 [3,85, 8,10] de it08, así que la predicción se cumple; los intervalos apenas se solapan (entre 7,42 y 8,10). Los números coinciden exactamente con los de la prueba exploratoria: mismo código, mismas semillas. Mejoran las dos semillas. Última evaluación: 8,95 manzanas en la semilla 0 (it08: 5,75) y 12,00 en la semilla 1 (it08: 8,15). Además aprende más rápido: a los 25 000 pasos la semilla 1 ya come 9,90 manzanas (it08: 4,45). Casi todas las muertes son contra el cuerpo (95 %; pared 5 %). Diagnóstico con 50 partidas por semilla y la política greedy: 8,44 y 13,28 manzanas por partida (it08: 5,36 y 8,24), en partidas de 70,1 y 109,6 pasos (it08: 66,1 y 74,6). El 96 % y el 98 % de los pasos acercan a la manzana (al azar entre acciones seguras: 54 % y 52 %), y con la manzana al lado se la come el 97 % y el 99 % de las veces. Las muertes siguen siendo casi todas evitables (91 de 100: quedaba una acción segura y el indicador de la elegida valía 1), aunque las partidas en que queda atrapada, con las 4 acciones mortales, suben de 2 a 9. La serpiente mide de media 11,4 y 16,3 casillas al morir (it08: 8,4 y 11,2).
+- **Decisión.**
+
+### it10_ · (nombre)
 
 - **Hipótesis.** _Qué limita al agente, apoyado en los datos de la iteración anterior._
 - **Cambio (una sola variable).**
