@@ -47,9 +47,13 @@ class SnakeObservation(gym.ObservationWrapper):
     # TODO 6 (it03): observación original + 4 indicadores de pared, uno por acción absoluta
     # (0 izquierda, 1 derecha, 2 abajo, 3 arriba). Vale 1 si esa acción saca la cabeza del
     # tablero en el siguiente paso y 0 si no. Rasgo calculado: describe el estado, no recomienda.
+    # it06: de la observación original solo se conservan los 5 primeros valores (cabeza x e y,
+    # Δx y Δy a la manzana, longitud); se quita el historial de las últimas 30 acciones.
+    BASE = 5
+
     def __init__(self, env: gym.Env):
         super().__init__(env)
-        n = env.observation_space.shape[0] + 4
+        n = self.BASE + 4
         self.observation_space = spaces.Box(-1.0, 1.0, shape=(n,), dtype=np.float32)
 
     def observation(self, obs: np.ndarray) -> np.ndarray:
@@ -61,7 +65,7 @@ class SnakeObservation(gym.ObservationWrapper):
             x, y = hx + dx, hy + dy
             out = not (0 <= x < u.grid_size and 0 <= y < u.grid_size)
             wall.append(1.0 if out else 0.0)
-        return np.concatenate([obs, np.array(wall, dtype=np.float32)])
+        return np.concatenate([obs[:self.BASE], np.array(wall, dtype=np.float32)])
 
 
 # =========================================================================== TODO 7
