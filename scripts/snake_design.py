@@ -60,9 +60,35 @@ class SnakeReward(gym.Wrapper):
     más del diario. Si la cambiáis, comprobad que las manzanas suben, no solo el retorno.
     """
 
-    # TODO 7 (base): de momento, la recompensa original sin cambios.
+    # TODO 7 (it01): premio por batir el récord de cercanía a la manzana.
+    #   - Se guarda la menor distancia a la manzana de la manzana actual (self._best).
+    #   - Si un paso la mejora, +APPROACH_BONUS y el récord baja a esa distancia.
+    #   - Volver a una distancia ya visitada no da nada. Alejarse no se castiga.
+    #   - Al comer, la manzana cambia de sitio: el récord se reinicia con la nueva.
+    # Así el premio total por manzana tiene tope (APPROACH_BONUS por casilla de distancia
+    # inicial) y ir y volver no se puede repetir para cobrar (efecto cobra).
+    APPROACH_BONUS = 0.1
+
+    def _distance(self) -> int:
+        u = self.env.unwrapped
+        return abs(u.apple[0] - u.snake[0][0]) + abs(u.apple[1] - u.snake[0][1])
+
+    def reset(self, **kwargs):
+        obs, info = self.env.reset(**kwargs)
+        self._best = self._distance()
+        return obs, info
+
     def step(self, action):
+        score_before = self.env.unwrapped.score
         obs, reward, terminated, truncated, info = self.env.step(action)
+        if terminated or truncated:
+            return obs, reward, terminated, truncated, info
+        distance = self._distance()
+        if self.env.unwrapped.score > score_before:      # comió: manzana nueva, récord nuevo
+            self._best = distance
+        elif distance < self._best:                      # nuevo récord de cercanía
+            reward += self.APPROACH_BONUS
+            self._best = distance
         return obs, reward, terminated, truncated, info
 
 
