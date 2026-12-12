@@ -28,6 +28,7 @@ Salida de `uv run python scripts/diario.py logs/lab_3_3`. Se pega completa tras 
 | it10_crash_penalty | REINFORCE + baseline | custom | custom | 2 | 100.047 | 9,55 | [9,43, 9,67] | 9,55 | 6 % | 94 % | 0 % | código de la recompensa |
 | it11_entropy | REINFORCE + baseline | custom | custom | 2 | 100.300 | 16,43 | [15,35, 17,52] | 16,43 | 8 % | 92 % | 0 % | entropía |
 | it12_no_history | REINFORCE + baseline | custom | custom | 2 | 100.200 | 22,48 | [22,45, 22,52] | 22,48 | 12 % | 85 % | 2 % | código de la observación |
+| it13_lr | REINFORCE + baseline | custom | custom | 2 | 100.249 | 23,78 | [23,77, 23,80] | 23,78 | 15 % | 85 % | 0 % | lr |
 
 Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y Hambre: cómo acabaron esas partidas.
 
@@ -217,7 +218,23 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
   - **Primeras muertes por hambre:** 2 partidas de la semilla 1 acaban truncadas por hambre (2 % en la tabla). Es poco, pero es la primera vez que aparece.
 - **Decisión.** Se mantiene el cambio (sin historial de acciones) dada la clara mejoría: 22,48 manzanas frente a 16,43, con intervalos que no se solapan.
 
-### it13_ · (nombre)
+### it13_lr · learning rate más alto
+
+- **Hipótesis.** Con la entropía la política ya no colapsa (it11 e it12: entropía media en torno a 0,8 y 50 recorridos distintos en 50 partidas), así que dar pasos de aprendizaje más grandes es menos arriesgado que antes. En it12 el agente aún tarda en llegar a su nivel: a los 25 000 pasos come 17,00 y 15,75 manzanas, frente a las 21–25 de las evaluaciones siguientes, y la tabla promedia las evaluaciones de los 50 000, 75 000 y 100 000 pasos. Con un learning rate mayor llegará antes a ese nivel dentro de los 100 000 pasos.
+- **Cambio (una sola variable: `--lr`).** Se sube el learning rate de la política de 1e-3 (el valor por defecto) a 2e-3.
+  - Detalles de implementación: solo cambia el Adam de la red de política; la red de valor sigue con `--lr-value` 1e-3. La observación de it12, la recompensa de it10, `--baseline` y `--entropy 0.15` no cambian.
+- **Predicción (escrita antes de lanzar).** Las manzanas por partida subirán respecto a it12, porque con un learning rate mayor aprenderá antes. Hemos hecho una pequeña prueba exploratoria con varios valores de lr y 2e-3 es el que mejor ha salido (23,78 manzanas).
+- **Comando.**
+  ```bash
+  uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --baseline --entropy 0.15 --lr 2e-3 --seeds 0,1 --steps 100000 --tag it13_lr
+  ```
+- **Resultado.** 23,78 manzanas, IC 95 % [23,77, 23,80], contra 22,48 [22,45, 22,52] de it12, así que la predicción se cumple, aunque la mejora es pequeña (+1,3) y con 2 semillas el intervalo es poco fiable.
+  - **¿Aprende antes?** No claramente: a los 25 000 pasos come 18,65 y 15,20 manzanas (it12: 17,00 y 15,75). Lo que cambia es que la curva ya no oscila: las dos semillas suben en todas las evaluaciones y acaban en 25,85 y 25,75 (it12: la semilla 0 bajaba de 24,90 a 19,60).
+  - Con la política greedy, 50 partidas por semilla: 24,04 y 22,58 manzanas por partida (it12: 21,50 y 22,54), en partidas de 233,2 y 228,8 pasos (it12: 202,6 y 222,4).
+  - **Muertes:** como en it12, todas las partidas acaban con la serpiente atrapada (las 4 acciones mortales); no hay muertes evitables ni por hambre. Mide de media 27,0 y 25,6 casillas al morir (it12: 24,5 y 25,5). La política sigue sin colapsar (entropía media 0,80 y 0,77).
+- **Decisión.** Se mantiene el learning rate de 2e-3, ya que es el mejor que hemos encontrado.
+
+### it14_ · (nombre)
 
 - **Hipótesis.** _Qué limita al agente, apoyado en los datos de la iteración anterior._
 - **Cambio (una sola variable).**
