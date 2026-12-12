@@ -19,6 +19,7 @@ Salida de `uv run python scripts/diario.py logs/lab_3_3`. Se pega completa tras 
 | it01_apple_distance | REINFORCE | custom | custom | 2 | 100.031 | 0,30 | [0,20, 0,40] | 0,30 | 100 % | 0 % | 0 % | código de la recompensa |
 | it02_survival | REINFORCE | custom | custom | 2 | 100.022 | 0,20 | [0,03, 0,37] | 0,20 | 100 % | 0 % | 0 % | código de la recompensa |
 | it03_wall_danger | REINFORCE | custom | custom | 2 | 100.043 | 0,27 | [0,17, 0,37] | 0,27 | 100 % | 0 % | 0 % | código de la observación |
+| it04_apple_reward | REINFORCE | custom | custom | 2 | 100.160 | 0,38 | [0,22, 0,53] | 0,38 | 96 % | 4 % | 0 % | código de la recompensa |
 
 Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y Hambre: cómo acabaron esas partidas.
 
@@ -75,7 +76,20 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
 - **Resultado.** 0,27 manzanas, IC 95 % [0,17, 0,37], contra 0,20 [0,03, 0,37] de it02. Todas las partidas siguen acabando contra la pared (100 %), así que la predicción no se cumple. Última evaluación: 0,30 manzanas en la semilla 0 y 0,40 en la semilla 1. Diagnóstico con 50 partidas por semilla y la política greedy: las partidas duran unos 26 pasos (semilla 0) y 29 (semilla 1), y en el 100 % de las muertes el indicador de pared de la acción elegida valía 1. La política elige esa acción con probabilidad media 0,89 (semilla 0) y 0,64 (semilla 1). El agente ve la pared y aun así choca: la información está en la observación, pero no ha aprendido a usarla del todo. Aun así, ahora a veces esquiva la pared, aunque la partida siga acabando contra ella: en esas 50 partidas, cuando seguir recto le haría chocar, gira y la evita el 50 % de las veces en la semilla 0 (it02: 23 %) y el 83 % en la semilla 1 (it02: 54 %). Esquiva más, pero tarde o temprano vuelve a chocar.
 - **Decisión.** Se queda el cambio de observación de it03 (los 4 indicadores de pared): aunque las partidas siguen acabando contra la pared, el agente la esquiva más a menudo que en it02.
 
-### it04_ · (nombre)
+### it04_apple_reward · más premio por comer
+
+- **Hipótesis.** El premio por comer la manzana no es lo bastante atractivo.
+- **Cambio (una sola variable: TODO 7).** Se sube el premio por comer una manzana a 5.
+  - Detalles de implementación: comer vale +5 en lugar de +1. El −1 por chocar, el premio por batir el récord de cercanía (it01) y el premio por seguir vivo (it02) no cambian. La observación de it03 tampoco cambia.
+- **Predicción (escrita antes de lanzar).** El número de manzanas comidas subirá.
+- **Comando.**
+  ```bash
+  uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --seeds 0,1 --steps 100000 --tag it04_apple_reward
+  ```
+- **Resultado.** 0,38 manzanas, IC 95 % [0,22, 0,53], contra 0,27 [0,17, 0,37] de it03, así que la predicción se cumple, aunque los intervalos se solapan. Última evaluación: 0,70 manzanas en la semilla 0 (it03: 0,30) y 0,50 en la semilla 1 (it03: 0,40); en las dos semillas la curva sigue subiendo al acabar los 100 000 pasos. Aparecen las primeras muertes contra el cuerpo (4 %); el resto sigue siendo pared (96 %). Diagnóstico con 50 partidas por semilla y la política greedy: 0,64 y 0,66 manzanas por partida (it03: 0,26 y 0,40), y partidas de 28,9 y 40,3 pasos (it03: 26,2 y 28,7). Comer pasa a ser la mayor parte del retorno (+3,2 y +3,3 por partida, frente a +0,7 de cercanía y +0,4 de seguir vivo). Sin embargo, el agente sigue sin dirigirse a la manzana: el 50 % y el 49 % de sus pasos le acercan a ella, lo mismo que elegir al azar entre las acciones seguras (50 % y 51 %), y con la manzana al lado se la come el 42 % de las veces en las dos semillas (it03: 33 % y 39 %).
+- **Decisión.**
+
+### it05_ · (nombre)
 
 - **Hipótesis.** _Qué limita al agente, apoyado en los datos de la iteración anterior._
 - **Cambio (una sola variable).**

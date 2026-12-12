@@ -85,6 +85,8 @@ class SnakeReward(gym.Wrapper):
     # Así el premio total por manzana tiene tope (APPROACH_BONUS por casilla de distancia
     # inicial) y ir y volver no se puede repetir para cobrar (efecto cobra).
     APPROACH_BONUS = 0.1
+    # it04: comer vale APPLE_REWARD en lugar del +1 de "sparse" (se suma la diferencia).
+    APPLE_REWARD = 5.0
 
     def _distance(self) -> int:
         u = self.env.unwrapped
@@ -102,6 +104,7 @@ class SnakeReward(gym.Wrapper):
             return obs, reward, terminated, truncated, info
         distance = self._distance()
         if self.env.unwrapped.score > score_before:      # comió: manzana nueva, récord nuevo
+            reward += self.APPLE_REWARD - 1.0            # it04: +5 en lugar de +1
             self._best = distance
         elif distance < self._best:                      # nuevo récord de cercanía
             reward += self.APPROACH_BONUS
