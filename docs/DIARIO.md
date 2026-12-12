@@ -22,6 +22,7 @@ Salida de `uv run python scripts/diario.py logs/lab_3_3`. Se pega completa tras 
 | it04_apple_reward | REINFORCE | custom | custom | 2 | 100.160 | 0,38 | [0,22, 0,53] | 0,38 | 96 % | 4 % | 0 % | código de la recompensa |
 | it05_baseline | REINFORCE + baseline | custom | custom | 2 | 100.036 | 0,19 | [0,05, 0,33] | 0,19 | 100 % | 0 % | 0 % | baseline |
 | it06_no_history | REINFORCE | custom | custom | 2 | 100.041 | 0,20 | [0,20, 0,20] | 0,20 | 100 % | 0 % | 0 % | baseline, código de la observación |
+| it07_apple_direction | REINFORCE | custom | custom | 2 | 100.046 | 1,21 | [0,20, 2,22] | 1,21 | 77 % | 23 % | 0 % | código de la observación |
 
 Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y Hambre: cómo acabaron esas partidas.
 
@@ -117,7 +118,22 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
 - **Resultado.** 0,20 manzanas, IC 95 % [0,20, 0,20], contra 0,38 [0,22, 0,53] de it04, así que la predicción no se cumple. Todas las partidas acaban contra la pared (100 %). La columna «Cambia» muestra también «baseline» porque compara con it05, que se descartó; respecto a it04, la configuración de la que se parte, solo cambia el código de la observación. Las dos semillas dan exactamente 0,20 manzanas y retorno 0,40 en todas las evaluaciones desde los 50 000 pasos (la semilla 1 desde los 25 000): la política deja de cambiar muy pronto. Diagnóstico con 50 partidas por semilla y la política greedy: partidas de 10,9 y 12,0 pasos (it04: 28,9 y 40,3) y 0,24 y 0,26 manzanas (it04: 0,64 y 0,66); durante el entrenamiento la partida media solo pasa de unos 9 pasos a unos 11. La política colapsa a dos acciones y a un recorrido casi fijo: la semilla 0 solo usa derecha y abajo (la partida típica es DDDDDBBBBBD, hasta la esquina inferior derecha) y la semilla 1 solo arriba y derecha (AAAAAADDDDDA, hasta la esquina superior derecha), con probabilidad media 0,92 en la acción elegida. Solo come las manzanas que caen en ese camino. Los pasos que acercan a la manzana bajan al 20 % y 23 %, por debajo de elegir al azar entre acciones seguras (46 % y 48 %); con la manzana al lado se la come el 67 % y el 72 % de las veces. La red sí reacciona mucho más a la manzana (reflejarla cambia la acción en el 56 % y el 67 % de los pasos, frente al 31 % y 26 % de it04), pero solo para ordenar sus dos acciones, no para ir hacia ella.
 - **Decisión.** Se deshace el cambio: se vuelve a la observación de it03/it04 (39 valores, con el historial de las últimas 30 acciones). Sin el historial la política colapsa a dos acciones y a un recorrido fijo, sobrevive menos y come menos manzanas que en it04.
 
-### it07_ · (nombre)
+### it07_apple_direction · indicadores de dirección de la manzana
+
+- **Hipótesis.** Desde it03 el agente no se dirige a la manzana más que al azar. La información está en la observación, pero es una señal débil: la distancia a la manzana se divide por el tamaño del tablero, así que con la manzana al lado vale solo ±0,08. Los indicadores de pared (0 o 1) sí funcionaron en it03; dar la posición de la manzana con la misma fuerza debería ayudar al agente a ir hacia ella. it06 mostró que quitar el historial empeora, así que esta vez solo se añade.
+- **Cambio (una sola variable: TODO 6).** Se añaden a la observación de it04 4 indicadores de dirección de la manzana.
+  - Detalles de implementación: un indicador por acción absoluta, en el mismo orden que los de pared (izquierda, derecha, abajo, arriba). Cada uno vale 1 si la manzana está a ese lado de la cabeza y 0 si no; en diagonal se encienden dos (por ejemplo, izquierda y arriba) y en la misma fila o columna solo uno. Es un rasgo calculado: describe dónde está la manzana, no qué acción tomar. La distancia a la manzana (Δx, Δy) y el historial se mantienen. La observación pasa de 39 a 43 valores. La recompensa de it04 no cambia y se entrena sin `--baseline`.
+- **Predicción (escrita antes de lanzar).** El número de manzanas comidas subirá.
+- **Comando.**
+  ```bash
+  uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --seeds 0,1 --steps 100000 --tag it07_apple_direction
+  ```
+- **Resultado.** 1,21 manzanas, IC 95 % [0,20, 2,22], contra 0,38 [0,22, 0,53] de it04, así que la predicción se cumple en la media, pero el intervalo es muy ancho porque las dos semillas se comportan de forma opuesta. La columna «Cambia» compara con it06; respecto a it04 solo cambia el código de la observación. Aparecen muchas más muertes contra el cuerpo (23 %, frente al 4 % de it04).
+  - **Semilla 1: el agente por fin va a por la manzana.** Última evaluación: 3,15 manzanas (it04: 0,50), y la curva sigue subiendo al acabar (0,40 → 1,10 → 2,40 → 3,15). Con la política greedy, 50 partidas: 2,90 manzanas por partida en partidas de 40,6 pasos. El 77 % de sus pasos le acercan a la manzana, muy por encima de elegir al azar entre acciones seguras (49 %), y con la manzana al lado se la come el 79 % de las veces. Ahora la mayoría de partidas acaban contra su propio cuerpo (42 de 50; 8 contra la pared).
+  - **Semilla 0: colapsa como en it06.** Ya en la evaluación inicial (paso 0) la política greedy da 0,20 manzanas y no cambia en todo el entrenamiento. Solo usa derecha y abajo (25 de 50 partidas siguen exactamente el recorrido BBBBBDDDDDD hasta la esquina), con probabilidad media 0,96 en la acción elegida. Partidas de 10,9 pasos y 0,24 manzanas; solo el 20 % de sus pasos le acercan a la manzana (al azar: 46 %).
+- **Decisión.**
+
+### it08_ · (nombre)
 
 - **Hipótesis.** _Qué limita al agente, apoyado en los datos de la iteración anterior._
 - **Cambio (una sola variable).**
