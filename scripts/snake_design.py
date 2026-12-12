@@ -50,9 +50,12 @@ class SnakeObservation(gym.ObservationWrapper):
     # it07: + 4 indicadores de dirección de la manzana, en el mismo orden de acciones. Valen 1 si
     # la manzana está a la izquierda, derecha, abajo o arriba de la cabeza (en diagonal se
     # encienden dos). Describen dónde está la manzana, no qué acción tomar.
+    # it08: + 4 indicadores de cuerpo, en el mismo orden de acciones. Valen 1 si esa acción lleva
+    # la cabeza a una casilla del cuerpo (incluido el cuello: ir hacia atrás). La cola no cuenta,
+    # porque se mueve en el mismo paso.
     def __init__(self, env: gym.Env):
         super().__init__(env)
-        n = env.observation_space.shape[0] + 8
+        n = env.observation_space.shape[0] + 12
         self.observation_space = spaces.Box(-1.0, 1.0, shape=(n,), dtype=np.float32)
 
     def observation(self, obs: np.ndarray) -> np.ndarray:
@@ -66,7 +69,9 @@ class SnakeObservation(gym.ObservationWrapper):
             wall.append(1.0 if out else 0.0)
         ax, ay = u.apple
         apple = [float(ax < hx), float(ax > hx), float(ay > hy), float(ay < hy)]
-        return np.concatenate([obs, np.array(wall + apple, dtype=np.float32)])
+        body_cells = set(u.snake[1:-1])
+        body = [float((hx + MOVES[a][0], hy + MOVES[a][1]) in body_cells) for a in range(4)]
+        return np.concatenate([obs, np.array(wall + apple + body, dtype=np.float32)])
 
 
 # =========================================================================== TODO 7

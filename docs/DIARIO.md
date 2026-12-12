@@ -23,6 +23,7 @@ Salida de `uv run python scripts/diario.py logs/lab_3_3`. Se pega completa tras 
 | it05_baseline | REINFORCE + baseline | custom | custom | 2 | 100.036 | 0,19 | [0,05, 0,33] | 0,19 | 100 % | 0 % | 0 % | baseline |
 | it06_no_history | REINFORCE | custom | custom | 2 | 100.041 | 0,20 | [0,20, 0,20] | 0,20 | 100 % | 0 % | 0 % | baseline, código de la observación |
 | it07_apple_direction | REINFORCE | custom | custom | 2 | 100.046 | 1,21 | [0,20, 2,22] | 1,21 | 77 % | 23 % | 0 % | código de la observación |
+| it08_body_danger | REINFORCE | custom | custom | 2 | 100.015 | 5,97 | [3,85, 8,10] | 5,97 | 22 % | 78 % | 0 % | código de la observación |
 
 Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y Hambre: cómo acabaron esas partidas.
 
@@ -131,9 +132,26 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
 - **Resultado.** 1,21 manzanas, IC 95 % [0,20, 2,22], contra 0,38 [0,22, 0,53] de it04, así que la predicción se cumple en la media, pero el intervalo es muy ancho porque las dos semillas se comportan de forma opuesta. La columna «Cambia» compara con it06; respecto a it04 solo cambia el código de la observación. Aparecen muchas más muertes contra el cuerpo (23 %, frente al 4 % de it04).
   - **Semilla 1: el agente por fin va a por la manzana.** Última evaluación: 3,15 manzanas (it04: 0,50), y la curva sigue subiendo al acabar (0,40 → 1,10 → 2,40 → 3,15). Con la política greedy, 50 partidas: 2,90 manzanas por partida en partidas de 40,6 pasos. El 77 % de sus pasos le acercan a la manzana, muy por encima de elegir al azar entre acciones seguras (49 %), y con la manzana al lado se la come el 79 % de las veces. Ahora la mayoría de partidas acaban contra su propio cuerpo (42 de 50; 8 contra la pared).
   - **Semilla 0: colapsa como en it06.** Ya en la evaluación inicial (paso 0) la política greedy da 0,20 manzanas y no cambia en todo el entrenamiento. Solo usa derecha y abajo (25 de 50 partidas siguen exactamente el recorrido BBBBBDDDDDD hasta la esquina), con probabilidad media 0,96 en la acción elegida. Partidas de 10,9 pasos y 0,24 manzanas; solo el 20 % de sus pasos le acercan a la manzana (al azar: 46 %).
+- **Decisión.** Se queda el cambio: los indicadores de dirección de la manzana.
+
+### it08_body_danger · indicadores de cuerpo por acción
+
+- **Hipótesis.** En it07 la semilla que aprende ya va a por la manzana, pero 42 de sus 50 partidas acaban contra su propio cuerpo. El agente no tiene forma directa de saber si una acción le lleva contra el cuerpo, igual que antes de it03 no lo sabía de la pared.
+- **Cambio (una sola variable: TODO 6).** Se añaden 4 observaciones nuevas que valen 1 si tomar esa acción lleva a chocar contra el cuerpo y 0 si no.
+  - Detalles de implementación: un indicador por acción absoluta, en el mismo orden que los de pared y manzana (izquierda, derecha, abajo, arriba). Cuenta como cuerpo el cuello (ir hacia atrás, que el entorno también cuenta como «cuerpo»), pero no la cola, porque se mueve en el mismo paso. Comprobado con 1219 pasos aleatorios: el indicador coincide siempre con las muertes por cuerpo del entorno. Es un rasgo calculado: describe el estado, no recomienda. La observación pasa de 43 a 47 valores. La recompensa de it04 no cambia y se entrena sin `--baseline`.
+- **Predicción (escrita antes de lanzar).** El porcentaje de muertes contra el cuerpo seguirá siendo parecido, pero la muerte tardará más pasos en llegar, lo que permitirá comer más manzanas.
+- **Comando.**
+  ```bash
+  uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --seeds 0,1 --steps 100000 --tag it08_body_danger
+  ```
+- **Resultado.** 5,97 manzanas, IC 95 % [3,85, 8,10], contra 1,21 [0,20, 2,22] de it07: los intervalos ya no se solapan. Esta vez aprenden las dos semillas. Última evaluación: 5,75 manzanas en la semilla 0 (it07: 0,20) y 8,15 en la semilla 1 (it07: 3,15); la semilla 0 seguía subiendo al acabar y la semilla 1 se estabiliza en torno a 8 desde los 50 000 pasos. La predicción se cumple en parte:
+  - **Muertes contra el cuerpo:** en la semilla que ya aprendía en it07 siguen siendo parecidas (semilla 1: 42 de 50 partidas en it07, 49 de 50 ahora). En la tabla suben del 23 % al 78 % porque la semilla 0, que en it07 colapsaba contra la pared, ahora aprende y también muere sobre todo contra el cuerpo (34 de 50; 16 contra la pared).
+  - **Más pasos hasta morir:** sí. Con la política greedy, 50 partidas, las partidas duran 66,1 pasos en la semilla 0 (it07: 10,9) y 74,6 en la semilla 1 (it07: 40,6).
+  - **Más manzanas:** sí. 5,36 y 8,24 manzanas por partida (it07: 0,24 y 2,90). El 81 % y el 93 % de los pasos acercan a la manzana (al azar entre acciones seguras: 51 % y 52 %), y con la manzana al lado se la come el 85 % y el 92 % de las veces.
+  - **Cómo muere:** casi todas las muertes son evitables. En 98 de las 100 partidas, al morir quedaba al menos una acción segura y el indicador de la acción elegida valía 1 (el agente ve el peligro y aun así va); solo 2 partidas acaban atrapadas, con las 4 acciones mortales. La serpiente mide de media entre 8 y 11 casillas al morir.
 - **Decisión.**
 
-### it08_ · (nombre)
+### it09_ · (nombre)
 
 - **Hipótesis.** _Qué limita al agente, apoyado en los datos de la iteración anterior._
 - **Cambio (una sola variable).**
