@@ -234,11 +234,39 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
   - **Muertes:** como en it12, todas las partidas acaban con la serpiente atrapada (las 4 acciones mortales); no hay muertes evitables ni por hambre. Mide de media 27,0 y 25,6 casillas al morir (it12: 24,5 y 25,5). La política sigue sin colapsar (entropía media 0,80 y 0,77).
 - **Decisión.** Se mantiene el learning rate de 2e-3, ya que es el mejor que hemos encontrado.
 
-### it14_ · (nombre)
+## Confirmación final
 
-- **Hipótesis.** _Qué limita al agente, apoyado en los datos de la iteración anterior._
-- **Cambio (una sola variable).**
-- **Predicción (escribir antes de lanzar).** _Qué pasará con las manzanas y con las causas de fin, y por qué._
+Configuración final: la de it13, es decir, la observación de it12 (17 valores), la recompensa de it10, `--entropy 0.15` y `--lr 2e-3`. Se entrena con 5 semillas y 200 000 pasos, con y sin baseline, y se compara con A2C y PPO de Stable-Baselines3 sobre el mismo diseño de observación y recompensa.
+
 - **Comando.**
-- **Resultado.**
-- **Decisión.**
+  ```bash
+  uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --entropy 0.15 --lr 2e-3 --seeds 0-4 --tag final_sin_baseline
+  uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --baseline --entropy 0.15 --lr 2e-3 --seeds 0-4 --tag final_con_baseline
+  uv run python scripts/lab_3_3_referencia_sb3.py --obs custom --reward custom --seeds 0-4 --tag final_ref
+  ```
+- **Resultado.** Salida de `uv run python scripts/diario.py logs/lab_3_3 --configs final_sin_baseline,final_con_baseline,final_ref_a2c,final_ref_ppo` (también en `docs/tabla_final.md`). `diario.py` ordena las filas por nombre, así que la columna "Cambia" compara cada fila con la de encima, no con it13.
+
+| Iteración | Algoritmo | Obs | Recompensa | Semillas | Pasos | Manzanas | IC 95 % | IQM | Pared | Cuerpo | Hambre | Cambia respecto a la anterior |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| final_con_baseline | REINFORCE + baseline | custom | custom | 5 | 200.278 | 21,36 | [20,66, 22,07] | 21,38 | 16 % | 80 % | 5 % | punto de partida |
+| final_ref_a2c | A2C | custom | custom | 5 | 200.000 | 19,53 | [18,43, 20,97] | 19,06 | 7 % | 93 % | 0 % | algoritmo |
+| final_ref_ppo | PPO | custom | custom | 5 | 200.704 | 22,66 | [21,98, 23,17] | 22,81 | 11 % | 89 % | 0 % | algoritmo |
+| final_sin_baseline | REINFORCE | custom | custom | 5 | 200.106 | 21,51 | [20,45, 22,58] | 21,39 | 20 % | 80 % | 0 % | algoritmo |
+
+  Manzanas por semilla (media de las 3 últimas evaluaciones):
+
+  | Run | s0 | s1 | s2 | s3 | s4 |
+  |---|---|---|---|---|---|
+  | final_sin_baseline | 22,30 | 23,35 | 20,27 | 20,05 | 21,60 |
+  | final_con_baseline | 22,50 | 21,35 | 20,17 | 22,00 | 20,80 |
+  | final_ref_a2c | 19,02 | 18,37 | 18,20 | 19,80 | 22,28 |
+  | final_ref_ppo | 22,58 | 22,98 | 21,38 | 23,47 | 22,87 |
+
+  - **Reproducibilidad.** En `final_con_baseline`, las semillas 0 y 1 a los 100 000 pasos dan 23,77 y 23,80 manzanas (media de las evaluaciones de 50k, 75k y 100k), exactamente lo mismo que it13. La configuración de la iteración se reproduce.
+  - **A los 100 000 pasos** (misma medida que en las iteraciones, ahora con 5 semillas): REINFORCE + baseline come 23,16 manzanas, REINFORCE sin baseline 21,25, PPO 22,82 y A2C 14,48.
+  - **De 100 000 a 200 000 pasos, REINFORCE + baseline empeora.** 4 de las 5 semillas alcanzan su mejor evaluación entre los 75 000 y los 100 000 pasos (entre 22,65 y 25,85 manzanas) y después bajan: la última evaluación de las semillas 0 y 1 es 19,65 y 18,00. Sin baseline, la curva es más irregular y no hay un patrón claro. A2C, en cambio, sigue subiendo: 3 de sus 5 semillas tienen su mejor evaluación en la última.
+  - **Muertes.** Como en it12 e it13, la mayoría son por el cuerpo (80 %) y el resto por la pared. Con baseline aparece un 5 % de partidas por hambre, que en las iteraciones casi había desaparecido.
+- **Conclusiones.**
+  - **Baseline.** A 200 000 pasos, REINFORCE con y sin baseline acaban igual (21,36 y 21,51, con intervalos que se solapan casi por completo). La baseline sí acelera el aprendizaje (+1,9 manzanas a los 100 000 pasos), pero esa ventaja se pierde porque la política se degrada después. El learning rate de 2e-3 se eligió en condiciones de iteración (100 000 pasos) y probablemente es demasiado alto para entrenamientos más largos.
+  - **Comparación con las referencias.** PPO queda por encima de nuestro REINFORCE a 200 000 pasos (22,66 frente a 21,5, con intervalos que apenas se solapan) y es el más estable entre semillas. A los 100 000 pasos, REINFORCE + baseline estaba a la par de PPO (23,16 frente a 22,82). A2C queda por debajo (19,53), aunque es el único que no ha terminado de aprender.
+  - **Límite del diseño.** Los tres algoritmos se quedan entre 19 y 23 manzanas y mueren sobre todo contra el cuerpo. Las muertes de it13 eran todas por quedar atrapada: la observación solo avisa del peligro a un paso, así que el agente no puede anticipar las trampas que forma su propio cuerpo. Es el siguiente límite a atacar con más tiempo (por ejemplo, con casillas libres en cada dirección).
