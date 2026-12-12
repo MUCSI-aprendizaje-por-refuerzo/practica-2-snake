@@ -20,6 +20,7 @@ Salida de `uv run python scripts/diario.py logs/lab_3_3`. Se pega completa tras 
 | it02_survival | REINFORCE | custom | custom | 2 | 100.022 | 0,20 | [0,03, 0,37] | 0,20 | 100 % | 0 % | 0 % | código de la recompensa |
 | it03_wall_danger | REINFORCE | custom | custom | 2 | 100.043 | 0,27 | [0,17, 0,37] | 0,27 | 100 % | 0 % | 0 % | código de la observación |
 | it04_apple_reward | REINFORCE | custom | custom | 2 | 100.160 | 0,38 | [0,22, 0,53] | 0,38 | 96 % | 4 % | 0 % | código de la recompensa |
+| it05_baseline | REINFORCE + baseline | custom | custom | 2 | 100.036 | 0,19 | [0,05, 0,33] | 0,19 | 100 % | 0 % | 0 % | baseline |
 
 Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y Hambre: cómo acabaron esas partidas.
 
@@ -87,9 +88,22 @@ Manzanas: media de las últimas 3 evaluaciones de cada semilla. Pared, Cuerpo y 
   uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --seeds 0,1 --steps 100000 --tag it04_apple_reward
   ```
 - **Resultado.** 0,38 manzanas, IC 95 % [0,22, 0,53], contra 0,27 [0,17, 0,37] de it03, así que la predicción se cumple, aunque los intervalos se solapan. Última evaluación: 0,70 manzanas en la semilla 0 (it03: 0,30) y 0,50 en la semilla 1 (it03: 0,40); en las dos semillas la curva sigue subiendo al acabar los 100 000 pasos. Aparecen las primeras muertes contra el cuerpo (4 %); el resto sigue siendo pared (96 %). Diagnóstico con 50 partidas por semilla y la política greedy: 0,64 y 0,66 manzanas por partida (it03: 0,26 y 0,40), y partidas de 28,9 y 40,3 pasos (it03: 26,2 y 28,7). Comer pasa a ser la mayor parte del retorno (+3,2 y +3,3 por partida, frente a +0,7 de cercanía y +0,4 de seguir vivo). Sin embargo, el agente sigue sin dirigirse a la manzana: el 50 % y el 49 % de sus pasos le acercan a ella, lo mismo que elegir al azar entre las acciones seguras (50 % y 51 %), y con la manzana al lado se la come el 42 % de las veces en las dos semillas (it03: 33 % y 39 %).
-- **Decisión.**
+- **Decisión.** Se queda el premio de +5 por comer, porque parece mejorar el número de manzanas comidas (0,27 → 0,38, y en la última evaluación de las dos semillas).
 
-### it05_ · (nombre)
+### it05_baseline · red de valor como baseline
+
+- **Hipótesis.** En it04 el agente ya valora la manzana (comer es la mayor parte del retorno), pero no se dirige a ella: sus pasos se acercan a la manzana igual que al azar. Casi todas las partidas acaban con el −1 del choque, así que el retorno de cada paso depende sobre todo de cuánto falta para morir, no de si la acción fue buena. Ese ruido tapa la señal de las acciones que acercan a la manzana. Si se compara cada retorno con lo que se suele conseguir desde ese estado, la señal de las buenas acciones saldrá a la luz.
+- **Cambio (una sola variable: TODO 5, bandera `--baseline`).** Se activa la red de valor como baseline: la política se actualiza con la ventaja Âₜ = Gₜ − v̂(Sₜ) en lugar de con Gₜ.
+  - Detalles de implementación: `ValueNet` con 2 capas ocultas de 64 (tanh), entrenada por separado con error cuadrático medio contra Gₜ y su propio Adam (`--lr-value` 1e-3, el valor por defecto). La ventaja usa `v̂` sin gradiente (`detach`). Se sigue normalizando, ahora sobre la ventaja. La observación de it03 y la recompensa de it04 no cambian.
+- **Predicción (escrita antes de lanzar).** Las manzanas por partida subirán respecto a it04, y el porcentaje de pasos que acercan a la manzana superará al de elegir al azar entre acciones seguras. La pared seguirá siendo la causa de fin principal.
+- **Comando.**
+  ```bash
+  uv run python scripts/lab_3_3_reinforce.py --obs custom --reward custom --baseline --seeds 0,1 --steps 100000 --tag it05_baseline
+  ```
+- **Resultado.** 0,19 manzanas, IC 95 % [0,05, 0,33], contra 0,38 [0,22, 0,53] de it04, así que la predicción no se cumple. Todas las partidas acaban contra la pared (100 %). Última evaluación: 0,40 manzanas en la semilla 0 (it04: 0,70) y 0,00 en la semilla 1 (it04: 0,50). Las dos semillas se comportan de forma muy distinta. La semilla 0 queda cerca de it04: con la política greedy, 50 partidas, come 0,50 manzanas por partida (it04: 0,64) en partidas de 30,1 pasos (it04: 28,9). La semilla 1 colapsa: sus partidas duran 10,9 pasos (it04: 40,3) y come 0,08 manzanas; durante el entrenamiento la partida media pasa de 8,0 pasos en el primer cuarto a solo 10,6 en el último, así que casi no aprende a sobrevivir. El agente sigue sin dirigirse a la manzana: el 47 % de los pasos le acercan en la semilla 0 (al azar entre acciones seguras: 52 %) y solo el 20 % en la semilla 1 (al azar: 46 %), que incluso tiende a alejarse; con la manzana al lado se la come el 45 % y el 15 % de las veces.
+- **Decisión.** Se descarta el baseline y se sigue desde it04 sin --baseline. No consigue lo que buscaba: en ninguna semilla el agente se dirige a la manzana más que al azar, y las manzanas bajan (0,38 → 0,19). Con 2 semillas no se puede separar el efecto del baseline del colapso de la semilla 1, así que se vuelve a comparar con 5 semillas en la confirmación final (con y sin baseline). El cuello de botella sigue siendo que el agente no se dirige a la manzana.
+
+### it06_ · (nombre)
 
 - **Hipótesis.** _Qué limita al agente, apoyado en los datos de la iteración anterior._
 - **Cambio (una sola variable).**
